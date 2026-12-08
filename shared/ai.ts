@@ -17,20 +17,26 @@ export interface AiItem {
   grams_high: number;
   confidence: Confidence;
   notes: string;
+  /** The AI's rough calorie density for this food, used only to catch a wrong database match (not logged). */
+  kcal_per_100g?: number | null;
 }
 
 /** JSON schema sent to the API (structured output). */
 export const AI_RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['items'],
+  required: ['observations', 'items'],
   properties: {
+    observations: {
+      type: 'string',
+      description: 'Look first: every food and layer you see (toppings, sauces, what is underneath), the container, texture and color clues, and size references. 2–4 short sentences.',
+    },
     items: {
       type: 'array',
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['name', 'grams', 'grams_low', 'grams_high', 'confidence', 'notes'],
+        required: ['name', 'grams', 'grams_low', 'grams_high', 'confidence', 'notes', 'kcal_per_100g'],
         properties: {
           name: { type: 'string', description: 'Generic food name a nutrition database would use, e.g. "white rice, cooked"' },
           grams: { type: 'number', description: 'Best estimate of the edible weight in grams' },
@@ -38,6 +44,7 @@ export const AI_RESULT_SCHEMA = {
           grams_high: { type: 'number' },
           confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
           notes: { type: 'string', description: 'Short reason, e.g. "mounded, ~3 cm tall"' },
+          kcal_per_100g: { type: 'number', description: 'Typical calories per 100 g of this food as served (e.g. cooked bacon ≈ 540, plain low-fat yogurt ≈ 63, granola ≈ 450). Only used to check the database match.' },
         },
       },
     },
@@ -79,7 +86,12 @@ export function validateAiResult(raw: unknown): AiValidation {
     if (!(low > 0) || low > grams) low = Math.round(grams * 0.75);
     if (!(high > 0) || high < grams) high = Math.round(grams * 1.25);
     const conf = o.confidence === 'low' || o.confidence === 'high' ? o.confidence : 'medium';
-    out.push({ name, grams: Math.round(grams), grams_low: Math.round(low), grams_high: Math.round(high), confidence: conf, notes: typeof o.notes === 'string' ? o.notes.slice(0, 200) : '' });
+    const density = Number(o.kcal_per_100g);
+    out.push({
+      name, grams: Math.round(grams), grams_low: Math.round(low), grams_high: Math.round(high), confidence: conf,
+      notes: typeof o.notes === 'string' ? o.notes.slice(0, 200) : '',
+      kcal_per_100g: density > 0 && density <= 902 ? Math.round(density) : null,
+    });
   }
   if (!out.length) return { ok: false, items: [], skipped, error: 'None of the foods had a usable amount in grams.' };
   return { ok: true, items: out, error: '', skipped };
@@ -110,7 +122,10 @@ export interface EstimateContext {
 
 export const SYSTEM_PROMPT = [
   'You estimate food portions for a personal nutrition log.',
-  'Identify each distinct food and estimate its edible weight in grams. Do NOT estimate calories or macros — another system looks those up.',
+  'First look carefully and write your observations: name every food and layer you can see, including toppings and what is underneath them. Use texture, thickness and the container to tell similar foods apart: yogurt is thick and spoonable and holds toppings on its surface, milk is thin and pourable and sits in a glass or carton; a bowl of yogurt topped with fruit and granola is three items (yogurt, fruit, granola), not milk.',
+  'Then identify each distinct food and estimate its edible weight in grams. Calories and macros are looked up in a database from your names and grams, so names must be specific and accurate.',
+  'Use real-world sizes: a cooked bacon strip is about 8–12 g (thick-cut about 15 g); a large egg about 50 g; a slice of bread about 30 g. Count pieces when you can and multiply.',
+  'Also give kcal_per_100g, the typical calorie density of each food as served; it is only used to catch a wrong database match.',
   'Name foods the way a nutrition database would (e.g. "chicken breast, grilled", "white rice, cooked", "brown gravy").',
   'Split mixed plates into components; count added fats (oil, butter, dressing, sauce) as their own items when they are significant.',
   'For each item give a best estimate, a realistic low–high range, and your confidence. Keep notes short.',
@@ -149,7 +164,7 @@ export function pastePrompt(description: string, c: EstimateContext): string {
     description ? `Food: ${description}` : 'Food: see the attached photo(s).',
     contextText(c),
     'Reply with ONLY this JSON, nothing else:',
-    '{"items":[{"name":"white rice, cooked","grams":180,"grams_low":140,"grams_high":220,"confidence":"medium","notes":"mounded, ~3 cm tall"}]}',
+    '{"observations":"...","items":[{"name":"white rice, cooked","grams":180,"grams_low":140,"grams_high":220,"confidence":"medium","notes":"mounded, ~3 cm tall","kcal_per_100g":130}]}',
   ].filter(Boolean).join('\n\n');
 }
 

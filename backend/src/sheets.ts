@@ -10,6 +10,8 @@ export const timing = {
 
 const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
+// Google's read quota is per minute, so rate-limit (429) errors get longer waits before giving up.
+const RATE_LIMIT_DELAYS_MS = [1500, 3000, 6000];
 
 export function colLetter(n: number): string {
   let s = '';
@@ -36,8 +38,9 @@ export async function googleFetch(token: string, url: string, init: RequestInit 
     });
     if (res.ok) return res.status === 204 ? null : res.json();
 
-    if (RETRY_STATUSES.has(res.status) && attempt < RETRY_DELAYS_MS.length) {
-      await timing.sleep(RETRY_DELAYS_MS[attempt]! + Math.floor(Math.random() * 250));
+    const delays = res.status === 429 ? RATE_LIMIT_DELAYS_MS : RETRY_DELAYS_MS;
+    if (RETRY_STATUSES.has(res.status) && attempt < delays.length) {
+      await timing.sleep(delays[attempt]! + Math.floor(Math.random() * 500));
       continue;
     }
 

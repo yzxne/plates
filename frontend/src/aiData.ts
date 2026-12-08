@@ -2,7 +2,7 @@
 import { nameScore, type AiItem, type EstimateContext, type Source } from '../../shared/ai';
 import { makeEntry, type Food, type LogEntry, type Meal } from '../../shared/nutrition';
 import { api } from './api';
-import { addEntry, cachedFoods, loadFoods, readTabs, saveFood, uuid, write } from './foodData';
+import { addEntry, cachedFoods, loadFoods, readTabs, saveFood, updateFoodNutrition, uuid, write } from './foodData';
 import type { ResizedImage } from './imageResize';
 import { safeStore } from './storage';
 
@@ -107,12 +107,29 @@ export async function searchUsda(q: string, brands = false): Promise<Food[]> {
   return (await api<{ foods: Food[] }>('GET', `/food/search?source=${brands ? 'usda_brands' : 'usda'}&q=${encodeURIComponent(q)}`)).foods;
 }
 
-/** Saved food first, else the first generic (unbranded) USDA result. */
-export async function matchFood(name: string, place = ''): Promise<Food | null> {
+/**
+ * Does a database food's calorie density fit what the AI expects for this item? Catches wrong matches such as
+ * "bacon, cooked" landing on a 120 kcal/100 g food (real cooked bacon is ~540). Unknown on either side = fits.
+ */
+export function plausibleMatch(food: Food, expectedKcal100: number | null | undefined): boolean {
+  const k = food.per100?.kcal;
+  if (!expectedKcal100 || !(k > 0)) return true;
+  const ratio = k / expectedKcal100;
+  // Very low-calorie foods (greens, broth) swing a lot in ratio terms, so allow ±40 kcal there.
+  return (ratio >= 0.6 && ratio <= 1.65) || Math.abs(k - expectedKcal100) <= 40;
+}
+
+/**
+ * Saved food first (unless its calories don't fit, e.g. an old bad match), else the best-named generic USDA food
+ * whose calories fit. Returns null when nothing fits so you pick the food yourself instead of logging a wrong one.
+ */
+export async function matchFood(name: string, place = '', expectedKcal100?: number | null): Promise<Food | null> {
   const saved = matchSaved(name, await loadFoods().catch(() => cachedFoods()), place);
-  if (saved) return saved;
+  if (saved && plausibleMatch(saved, expectedKcal100)) return saved;
   const usda = await searchUsda(name).catch(() => [] as Food[]);
-  return usda.find((f) => !f.brand) ?? usda[0] ?? null;
+  const fits = usda.filter((f) => plausibleMatch(f, expectedKcal100));
+  const ranked = [...fits].sort((a, b) => (Number(!!a.brand) - Number(!!b.brand)) || (nameScore(name, b.name) - nameScore(name, a.name)));
+  return ranked[0] ?? (expectedKcal100 ? null : usda[0] ?? null);
 }
 
 /** Chain-menu lookup before using AI for restaurants: saved foods and USDA branded items mentioning the place. */
@@ -134,7 +151,11 @@ export async function cacheAiFood(name: string, place: string, matched: Food): P
   if (matched.source === 'ai' && matched.id && norm(matched.brand) === norm(place)) return matched;
   const display = titleCase(name.trim());
   const existing = cachedFoods().find((f) => f.source === 'ai' && norm(f.name) === norm(display) && norm(f.brand) === norm(place));
-  if (existing) return existing;
+  if (existing) {
+    // Same name here before but different nutrition: the old copy came from a bad match, so fix it.
+    const off = Math.abs(existing.per100.kcal - matched.per100.kcal) > 0.1 * Math.max(10, matched.per100.kcal);
+    return off ? updateFoodNutrition(existing, matched.per100, matched.source_id || matched.id || '') : existing;
+  }
   return saveFood({
     name: display, brand: place.trim(), source: 'ai', source_id: matched.source_id || matched.id || '', barcode: '',
     serving_size: '', grams_per_serving: null, per100: matched.per100,

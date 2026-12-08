@@ -201,6 +201,7 @@ function Home({ state, setState, date, meal, go, onQuickLog, onOpen, onLogged }:
   const [showAll, setShowAll] = useState(false);
   const [saved, setSaved] = useState<Food[]>(cachedFoods());
   const [recents, setRecents] = useState<RecentFood[] | null>(null);
+  const [moreRecents, setMoreRecents] = useState(false);
   const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
   const [list, setList] = useState<'recent' | 'favorites' | 'drinks'>(() => (isDrinkNight() ? 'drinks' : 'recent'));
   const [busy, setBusy] = useState<'' | 'usda' | 'off'>('');
@@ -208,7 +209,7 @@ function Home({ state, setState, date, meal, go, onQuickLog, onOpen, onLogged }:
 
   useEffect(() => {
     loadFoods().then(setSaved).catch((err) => setError(errorMessage(err)));
-    loadRecents(today()).then(setRecents).catch(() => setRecents([]));
+    loadRecents(today(), meal).then(setRecents).catch(() => setRecents([]));
     loadSavedMeals().then(setSavedMeals).catch(() => {});
   }, []);
 
@@ -283,7 +284,14 @@ function Home({ state, setState, date, meal, go, onQuickLog, onOpen, onLogged }:
           {list === 'recent' && (
             recents === null ? <SkeletonRows rows={4} />
               : recents.length === 0 ? <p class="muted">Foods you log show up here.</p>
-                : <FoodRows foods={recents.map((r) => r.food)} gramsFor={(f) => defaultGrams(f)} onTap={(f) => onQuickLog(f, defaultGrams(f))} onHold={onOpen} />
+                : <>
+                  <FoodRows foods={recents.slice(0, moreRecents ? 40 : 10).map((r) => r.food)} gramsFor={(f) => defaultGrams(f)} onTap={(f) => onQuickLog(f, defaultGrams(f))} onHold={onOpen} />
+                  {recents.length > 10 && (
+                    <button class="btn link center" onClick={() => setMoreRecents(!moreRecents)}>
+                      {moreRecents ? 'Show fewer' : `Show ${recents.length - 10} more`}
+                    </button>
+                  )}
+                </>
           )}
           {list === 'favorites' && (
             favorites.length === 0 ? <p class="muted">Star a food on its detail screen to keep it here.</p>

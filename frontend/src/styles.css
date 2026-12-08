@@ -150,6 +150,8 @@ input:focus, select:focus, .btn:focus-visible, .chip:focus-visible, .tab:focus-v
 .field.has-error input, .field.has-error select { border-color: var(--danger); }
 .with-unit { display: flex; align-items: center; gap: 8px; }
 .with-unit .unit { color: var(--muted); white-space: nowrap; font-size: 14px; }
+.unit-select { width: auto; flex: none; min-height: 44px; padding: 0 8px; font-size: 14px; border-radius: 8px; background: var(--surface-2); color: var(--muted); border: 1px solid transparent; }
+.unit-select.on { color: var(--text); border-color: var(--accent); }
 .readonly { padding: 10px 0; color: var(--muted); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -506,6 +508,7 @@ html:has(.overlay), html:has(.overlay) body { overflow: hidden; }
 .macro-track { position: relative; height: 10px; background: var(--surface-2); border-radius: 6px; overflow: visible; }
 .macro-fill { display: block; height: 100%; background: var(--kcal); border-radius: 6px; max-width: 100%; }
 .macro-mark { position: absolute; right: 0; top: -3px; width: 2px; height: 16px; background: var(--text); border-radius: 1px; }
+.macro-min { position: absolute; top: -2px; width: 2px; height: 14px; margin-left: -1px; background: var(--muted); border-radius: 1px; opacity: .8; }
 
 .week-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .week-top h2 { margin: 0; }

@@ -23,7 +23,29 @@ export function onUnauthorized(fn: () => void): void {
   unauthorizedHandler = fn;
 }
 
+// Short-lived read cache: screens often ask for the same tabs within seconds of each other, and Google Sheets
+// allows only ~60 reads a minute. Identical reads within READ_TTL share one request; any write clears it.
+const READ_TTL = 10_000;
+const reads = new Map<string, { at: number; p: Promise<unknown> }>();
+export function clearReadCache(): void { reads.clear(); }
+
+/** POST /sheet/read with de-duplication, a 10 s cache, and one automatic retry when Google is rate-limiting. */
+export function cachedRead<T>(body: unknown, timeoutMs?: number): Promise<T> {
+  const key = JSON.stringify(body);
+  const hit = reads.get(key);
+  if (hit && Date.now() - hit.at < READ_TTL) return hit.p as Promise<T>;
+  const p = api<T>('POST', '/sheet/read', body, timeoutMs).catch(async (err) => {
+    if (!(err instanceof ApiError) || err.status !== 429) throw err;
+    await new Promise((r) => setTimeout(r, 8000 + Math.random() * 2000));
+    return api<T>('POST', '/sheet/read', body, timeoutMs);
+  });
+  reads.set(key, { at: Date.now(), p });
+  p.catch(() => { if (reads.get(key)?.p === p) reads.delete(key); });
+  return p;
+}
+
 export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
+  if (method !== 'GET' && path !== '/sheet/read') clearReadCache();
   const token = getToken();
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';

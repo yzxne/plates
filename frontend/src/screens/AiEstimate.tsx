@@ -341,7 +341,7 @@ function AiReview({ items, skipped, cost, month, cap, source, place, portions, d
 
   useEffect(() => {
     items.forEach((item, i) => {
-      matchFood(item.name, place).then((food) => update(i, { food, matching: false })).catch(() => update(i, { matching: false }));
+      matchFood(item.name, place, item.kcal_per_100g).then((food) => update(i, { food, matching: false })).catch(() => update(i, { matching: false }));
     });
   }, []);
 
@@ -428,7 +428,7 @@ function AiReview({ items, skipped, cost, month, cap, source, place, portions, d
             </div>
             <div class="match-line">
               {l.matching ? <span class="muted">Finding nutrition…</span>
-                : l.food ? <span class="clip grow">Matched: {l.food.name} <small class="muted">({sourceLabel(l.food)})</small></span>
+                : l.food ? <span class="clip grow">Matched: {l.food.name} <small class="muted">({sourceLabel(l.food)} · {fmt(l.food.per100.kcal)} kcal/100 g)</small></span>
                   : <span class="warn grow">No match — pick one</span>}
               <button type="button" class="btn link" onClick={() => update(i, { changing: !l.changing })}>{l.changing ? 'Close' : 'Change'}</button>
             </div>

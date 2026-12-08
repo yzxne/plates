@@ -63,7 +63,7 @@ describe('AI endpoints (fake Anthropic)', () => {
     const sent = (await anthropic.calls[0]!.json()) as any;
     expect(anthropic.calls[0]!.headers.get('authorization')).toBe('Bearer sk-ant-test');
     expect(sent.model).toBe('claude-haiku-5-5');
-    expect(sent.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
+    expect(sent.output_config).toMatchObject({ effort: 'high', format: { type: 'json_schema' } });
     expect(sent.messages[0].content.at(-1).text).toMatch(/Golden Corral/);
     const rows = google.tabValues(sheetId, 'AIUsage');
     expect(rows[0]).toContain('cost_usd');

@@ -2,6 +2,13 @@
 
 Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development Brief.md`) and `Plates Brief Changes.md` describe the original plan; this note is what changed since. Newest first. Schema changes need a Worker deploy (`cd backend; npx wrangler deploy`) before the app uses them.
 
+## 2026-12-07 — Fix list: units, recents, protein, photo AI, Sheets busy
+- **Household units:** the amount picker has a **More…** menu: tsp, tbsp, cup, oz, handful, piece. Exact when the label serving names the unit ("2 tbsp (32 g)" → 16 g/tbsp); otherwise a typical value for that kind of food, marked ≈ (`shared/units.ts`).
+- **Recent foods:** ordered by how often and how recently you log them (each log counts ½ per 2 weeks of age; logs at the current meal count double). Top 10 shown, **Show N more** for the rest (up to 40).
+- **Protein:** Today shows a **minimum** (0.7 g/lb, where the muscle-gain benefit levels off) and your **goal** (Settings, g/lb). The bar has a small tick at the minimum; the tag reads "min hit" then "goal hit". They were the same number before.
+- **Photo AI:** the AI now writes what it sees first (every food, layer and topping, container, texture), with yogurt-vs-milk and real piece sizes (bacon strip ≈ 8–12 g) spelled out; effort raised from low to high (still well under a cent a scan). It also gives a rough kcal/100 g per food, and a database match whose calories don't fit (outside 0.6–1.65×) is rejected, so "bacon" can't land on a 120 kcal/100 g food again. An AI food saved earlier with a wrong match gets its nutrition fixed the next time it's matched. The match line shows kcal/100 g. *Why:* the bad numbers came from wrong database matches, not grams (30 g bacon logged as 37 kcal; "granola, low fat" stored with yogurt's nutrition).
+- **"Google Sheets is busy":** Google allows ~60 reads a minute. Identical reads within 10 s now share one request (any write clears it), a rate-limited read retries once after ~9 s, and the Worker waits longer between rate-limit retries.
+
 ## 2026-11-18 — Cardio check
 - **Cardio finisher** has a ✓. When ticked, finishing the workout adds "Cardio finisher done: <what>, <min> min" to the workout's notes (so History and the coach summary see it).
 

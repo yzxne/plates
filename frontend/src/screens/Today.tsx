@@ -482,10 +482,17 @@ function GearIcon() {
   );
 }
 
-/** Daily protein minimum: your g-per-lb setting × latest weigh-in (shown even before the first check-in). */
-function proteinMin(): number {
+/** Daily protein goal: your g-per-lb setting × latest weigh-in (shown even before the first check-in). */
+function proteinGoal(): number {
   const w = lastWeight()?.weight_lb;
   return w ? Math.round((Number(getSettings().protein_g_per_lb) || 0.8) * w) : 0;
+}
+
+/** Protein minimum: 0.7 g per lb (1.6 g/kg, where muscle-gain benefit levels off; Morton et al. 2018), never above the goal. */
+const PROTEIN_MIN_G_PER_LB = 0.7;
+function proteinFloor(goal: number): number {
+  const w = lastWeight()?.weight_lb;
+  return w ? Math.min(goal, Math.round(PROTEIN_MIN_G_PER_LB * w)) : goal;
 }
 
 function MacroBars({ t, targets, children }: { t: Nutrients | null; targets: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null; children?: ComponentChildren }) {
@@ -495,15 +502,17 @@ function MacroBars({ t, targets, children }: { t: Nutrients | null; targets: { k
       {rows.map(([label, key, unit]) => {
         const v = (t?.[key] as number | null) ?? 0;
         const isP = key === 'protein_g';
-        const target = (isP ? targets?.protein_g || proteinMin() : targets?.[key as 'kcal']) ?? 0;
+        const target = (isP ? targets?.protein_g || proteinGoal() : targets?.[key as 'kcal']) ?? 0;
+        const min = isP ? proteinFloor(target) : 0;
         const pct = target ? Math.min(100, (v / target) * 100) : 0;
         return (
           <div class="macro-row" key={key}>
             <div class="macro-label">
-              <span>{label}{isP && target ? <span class={`min-tag ${v >= target ? 'hit' : ''}`}>{v >= target ? '✓ min hit' : `min ${fmt(target)} g`}</span> : null}</span>
-              <span class="muted">{fmt(v)}{unit}{target ? (isP ? (v >= target ? ` of ${fmt(target)}g` : ` · ${fmt(target - v)}g to go`) : ` of ${fmt(target)}${unit}`) : ''}</span>
+              <span>{label}{isP && target ? <span class={`min-tag ${v >= min ? 'hit' : ''}`}>{v >= target ? '✓ goal hit' : v >= min ? '✓ min hit' : `min ${fmt(min)} g`}</span> : null}</span>
+              <span class="muted">{fmt(v)}{unit}{target ? (isP ? (v >= target ? ` of ${fmt(target)}g` : ` of ${fmt(target)}g goal`) : ` of ${fmt(target)}${unit}`) : ''}</span>
             </div>
-            <div class="macro-track"><span class={`macro-fill k-${key}`} style={{ width: `${pct}%` }} />{target ? <span class="macro-mark" /> : null}</div>
+            <div class="macro-track"><span class={`macro-fill k-${key}`} style={{ width: `${pct}%` }} />{target ? <span class="macro-mark" /> : null}
+              {isP && min > 0 && min < target ? <span class="macro-min" style={{ left: `${(min / target) * 100}%` }} title={`Minimum ${fmt(min)} g`} /> : null}</div>
           </div>
         );
       })}

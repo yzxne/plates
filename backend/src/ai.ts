@@ -63,7 +63,7 @@ export function cleanImages(raw: unknown): ImageIn[] {
 
 export interface EstimateResult { items: AiItem[]; skipped: string[]; cost_usd: number; month_total: number; cap: number }
 
-/** Calls Claude Haiku 5.5 with structured JSON output, logs usage, returns validated items. */
+/** Calls Claude Haiku 5.5 (effort high: it looks harder at the photo; still well under a cent per scan) with structured JSON output, logs usage, returns validated items. */
 export async function estimate(env: Env, sheets: Sheets, args: { description: string; images: ImageIn[]; context: EstimateContext }, nowMs = Date.now()): Promise<EstimateResult> {
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(500, 'ai_not_configured', 'The Anthropic API key is not set on the backend yet.');
   const before = await monthUsage(sheets, nowMs);
@@ -85,10 +85,10 @@ export async function estimate(env: Env, sheets: Sheets, args: { description: st
   try {
     msg = await client.messages.create({
       model: AI_MODEL,
-      max_tokens: 4000,
+      max_tokens: 16000,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: AI_RESULT_SCHEMA as unknown as Record<string, unknown> } },
+      output_config: { effort: 'high', format: { type: 'json_schema', schema: AI_RESULT_SCHEMA as unknown as Record<string, unknown> } },
     });
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError) throw new HttpError(502, 'ai_key', 'Anthropic rejected the API key. Re-enter it with setup-secrets -- --anthropic.');

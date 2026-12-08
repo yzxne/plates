@@ -5,8 +5,13 @@ const ctx: EstimateContext = { source: '', place: '', portion: '', portionGrams:
 
 describe('AI result validation', () => {
   it('accepts the documented shape', () => {
-    const v = validateAiResult({ items: [{ name: 'white rice, cooked', grams: 180, grams_low: 140, grams_high: 220, confidence: 'medium', notes: 'mounded' }] });
-    expect(v).toEqual({ ok: true, error: '', skipped: [], items: [{ name: 'white rice, cooked', grams: 180, grams_low: 140, grams_high: 220, confidence: 'medium', notes: 'mounded' }] });
+    const v = validateAiResult({ observations: 'rice', items: [{ name: 'white rice, cooked', grams: 180, grams_low: 140, grams_high: 220, confidence: 'medium', notes: 'mounded', kcal_per_100g: 130 }] });
+    expect(v).toEqual({ ok: true, error: '', skipped: [], items: [{ name: 'white rice, cooked', grams: 180, grams_low: 140, grams_high: 220, confidence: 'medium', notes: 'mounded', kcal_per_100g: 130 }] });
+  });
+
+  it('drops an impossible calorie density instead of trusting it', () => {
+    const v = validateAiResult({ items: [{ name: 'bacon', grams: 30, kcal_per_100g: 5000 }] });
+    expect(v.items[0]!.kcal_per_100g).toBeNull();
   });
 
   it('accepts pasted text with code fences and fills a missing range', () => {

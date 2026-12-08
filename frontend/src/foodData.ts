@@ -3,7 +3,7 @@ import {
   entryToRow, foodToRow, rowToEntry, rowToFood, totals, type Food, type LogEntry,
 } from '../../shared/nutrition';
 import type { Row } from '../../shared/schema';
-import { api, ApiError, errorMessage } from './api';
+import { api, ApiError, cachedRead, errorMessage } from './api';
 import { queue } from './queue';
 import { getSettings } from './settingsStore';
 
@@ -12,7 +12,7 @@ export const uuid = () => crypto.randomUUID();
 interface ReadResult { data: Record<string, Row[]> }
 
 export async function readTabs(tabs: string[], filters: Record<string, Record<string, string | number>> = {}): Promise<Record<string, Row[]>> {
-  return (await api<ReadResult>('POST', '/sheet/read', { tabs, filters })).data;
+  return (await cachedRead<ReadResult>({ tabs, filters })).data;
 }
 
 /** Sends a write; on a retryable failure queues it and returns false. Throws on rejected writes. */
@@ -69,6 +69,14 @@ export async function saveFood(food: Food): Promise<Food> {
   await write('/sheet/append', { tab: 'Foods', rows: [foodToRow(saved)] }, `Save food: ${food.name}`);
   foodsCache = [saved, ...(foodsCache ?? [])];
   return saved;
+}
+
+/** Replaces a saved food's nutrition (e.g. an AI food that was cached with a wrong database match). */
+export async function updateFoodNutrition(food: Food, per100: Food['per100'], sourceId: string): Promise<Food> {
+  const next: Food = { ...food, per100, source_id: sourceId };
+  await write('/sheet/update', { tab: 'Foods', rows: [{ ...foodToRow(next), id: food.id! }] }, `Fix food: ${food.name}`);
+  foodsCache = (foodsCache ?? []).map((x) => (x.id === food.id ? next : x));
+  return next;
 }
 
 export async function deleteFood(food: Food): Promise<void> {
@@ -248,30 +256,42 @@ export async function copyEntries(entries: LogEntry[], toDate: string): Promise<
 
 // ---------- Recents and last-used amounts ----------
 
-export interface RecentFood { food: Food; grams: number; lastLogged: string }
+export interface RecentFood { food: Food; grams: number; lastLogged: string; score: number }
 
-/** Distinct foods from the last 60 days of the log, newest first, with the last amount used. */
-export async function loadRecents(today: string): Promise<RecentFood[]> {
+/**
+ * Foods from the last 60 days, ordered by how often and how recently you log them ("frecency"): each log counts
+ * 0.5^(days ago / 14), so a food eaten 10 times this month beats one eaten once yesterday. Logs at the same meal
+ * as now count double, so breakfast foods rise in the morning. Keeps the last amount used.
+ */
+export async function loadRecents(today: string, meal?: string): Promise<RecentFood[]> {
   const from = new Date(`${today}T12:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 60);
   const [d, foods] = await Promise.all([
     readTabs(['FoodLog'], { FoodLog: { date__gte: from.toISOString().slice(0, 10) } }),
     loadFoods(),
   ]);
+  return rankRecents(d.FoodLog ?? [], foods, today, meal);
+}
+
+export function rankRecents(rows: Row[], foods: Food[], today: string, meal?: string): RecentFood[] {
   const byId = new Map(foods.map((f) => [f.id!, f]));
-  const rows = [...(d.FoodLog ?? [])].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
-  const out: RecentFood[] = [];
-  const seen = new Set<string>();
-  for (const r of rows) {
+  const sorted = [...rows].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
+  const out = new Map<string, RecentFood>();
+  const now = Date.parse(`${today}T12:00:00Z`);
+  for (const r of sorted) {
     const id = String(r.food_id ?? '');
     const food = byId.get(id);
-    if (!id || !food || seen.has(id) || !(Number(r.grams) > 0)) continue;
-    seen.add(id);
-    out.push({ food, grams: Number(r.grams), lastLogged: String(r.date) });
-    lastGrams.set(id, Number(r.grams));
-    if (out.length >= 30) break;
+    if (!id || !food || !(Number(r.grams) > 0) || r.deleted_at) continue;
+    const days = Math.max(0, (now - Date.parse(`${String(r.date)}T12:00:00Z`)) / 86_400_000);
+    const w = 0.5 ** (days / 14) * (meal && r.meal === meal ? 2 : 1);
+    const cur = out.get(id);
+    if (cur) cur.score += w;
+    else {
+      out.set(id, { food, grams: Number(r.grams), lastLogged: String(r.date), score: w });
+      lastGrams.set(id, Number(r.grams));
+    }
   }
-  return out;
+  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 40);
 }
 
 const lastGrams = new Map<string, number>();
