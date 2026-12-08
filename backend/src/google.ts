@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { decryptString, encryptString } from './crypto';
 import { HttpError } from './http';
+import { uidOf } from './users';
 
 export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -15,10 +16,11 @@ export const KV_KEYS = {
 } as const;
 
 interface CachedAccess { token: string; exp: number } // exp in ms
-let memAccess: CachedAccess | null = null;
+// Per user: one Worker instance serves everyone, so this must never be shared.
+const memAccess = new Map<string, CachedAccess>();
 
 export function _resetGoogleCache(): void {
-  memAccess = null;
+  memAccess.clear();
 }
 
 function requireConfig(env: Env): { clientId: string; clientSecret: string; encKey: string } {
@@ -69,9 +71,10 @@ async function postToken(body: Record<string, string>): Promise<{ status: number
 
 async function cacheAccess(env: Env, encKey: string, token: string, expiresInSec: number, nowMs: number): Promise<string> {
   const exp = nowMs + expiresInSec * 1000;
-  memAccess = { token, exp };
+  const entry = { token, exp };
+  memAccess.set(uidOf(env), entry);
   // ~1 write per hour at most; KV free tier allows 1,000/day.
-  await env.PLATES_KV.put(KV_KEYS.access, await encryptString(encKey, JSON.stringify(memAccess)), {
+  await env.PLATES_KV.put(KV_KEYS.access, await encryptString(encKey, JSON.stringify(entry)), {
     expirationTtl: Math.max(60, expiresInSec - 60),
   });
   return token;
@@ -104,7 +107,8 @@ export async function exchangeCode(env: Env, code: string, redirect: string, now
 
 /** Returns a valid access token, refreshing it when needed. */
 export async function getAccessToken(env: Env, nowMs = Date.now()): Promise<string> {
-  if (memAccess && memAccess.exp - 60_000 > nowMs) return memAccess.token;
+  const mem = memAccess.get(uidOf(env));
+  if (mem && mem.exp - 60_000 > nowMs) return mem.token;
   const { clientId, clientSecret, encKey } = requireConfig(env);
 
   const cached = await env.PLATES_KV.get(KV_KEYS.access);
@@ -112,7 +116,7 @@ export async function getAccessToken(env: Env, nowMs = Date.now()): Promise<stri
     try {
       const c = JSON.parse(await decryptString(encKey, cached)) as CachedAccess;
       if (c.exp - 60_000 > nowMs) {
-        memAccess = c;
+        memAccess.set(uidOf(env), c);
         return c.token;
       }
     } catch { /* ignore stale/corrupt cache */ }
@@ -130,7 +134,7 @@ export async function getAccessToken(env: Env, nowMs = Date.now()): Promise<stri
   });
   if (status === 400 && data.error === 'invalid_grant') {
     await env.PLATES_KV.put(KV_KEYS.reconnect, '1');
-    memAccess = null;
+    memAccess.delete(uidOf(env));
     throw new HttpError(409, 'google_reconnect', 'Google access expired or was revoked. Reconnect Google in Settings (gear icon on Today).');
   }
   if (status !== 200 || !data.access_token) {
@@ -165,5 +169,5 @@ export async function disconnectGoogle(env: Env): Promise<void> {
     env.PLATES_KV.delete(KV_KEYS.access),
     env.PLATES_KV.delete(KV_KEYS.reconnect),
   ]);
-  memAccess = null;
+  memAccess.delete(uidOf(env));
 }

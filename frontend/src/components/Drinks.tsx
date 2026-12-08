@@ -1,3 +1,4 @@
+import { appTimeZone } from '../../../shared/schema';
 // Drinks: standard pours, counted with − / +, logged as one row per kind ("Beer · 3 drinks").
 // Numbers are typical US servings; alcohol's own calories (7 kcal/g) are in kcal but not in any macro.
 import { useState } from 'preact/hooks';
@@ -87,7 +88,7 @@ export function DrinkList({ date, meal, onLogged }: { date: string; meal: Meal; 
 
 /** Friday–Sunday nights from 9 PM (until 4 AM the next morning), Chicago time: open Add on the Drinks tab. */
 export function isDrinkNight(now = new Date()): boolean {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: appTimeZone(), weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
     .formatToParts(now).map((x) => [x.type, x.value]));
   const h = Number(p.hour);
   return (h >= 21 && ['Fri', 'Sat', 'Sun'].includes(p.weekday!)) || (h < 4 && ['Sat', 'Sun', 'Mon'].includes(p.weekday!));

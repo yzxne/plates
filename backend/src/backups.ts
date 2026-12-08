@@ -4,6 +4,7 @@ import { chicagoDate } from '../../shared/schema';
 import type { Env } from './env';
 import { getAccessToken, KV_KEYS } from './google';
 import { HttpError } from './http';
+import { tzOf } from './users';
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const KEEP = 8;
@@ -33,7 +34,7 @@ export async function runBackup(env: Env, now = new Date()): Promise<BackupEntry
   const buf = await res.arrayBuffer();
   if (buf.byteLength < 100 || buf.byteLength > MAX_BYTES) throw new HttpError(502, 'backup_failed', `Unexpected backup size (${buf.byteLength} bytes).`);
 
-  const entry: BackupEntry = { date: chicagoDate(now), bytes: buf.byteLength, at: now.toISOString() };
+  const entry: BackupEntry = { date: chicagoDate(now, tzOf(env)), bytes: buf.byteLength, at: now.toISOString() };
   await env.PLATES_KV.put(fileKey(entry.date), buf);
   const list = [entry, ...(await listBackups(env.PLATES_KV)).filter((b) => b.date !== entry.date)].sort((a, b) => b.date.localeCompare(a.date));
   for (const old of list.slice(KEEP)) await env.PLATES_KV.delete(fileKey(old.date));

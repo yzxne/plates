@@ -2,11 +2,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, errorMessage } from '../api';
 import { queue } from '../queue';
 import { showToast } from '../toast';
+import { updateTimeZone, type UserInfo } from '../userInfo';
 
 export interface Status {
   backend: { missing_secrets: string[]; usda_key?: boolean };
   google: { connected: boolean; reconnect_needed: boolean };
   sheet: { set_up: boolean; ok?: boolean; title?: string; url?: string; error?: string; message?: string };
+  user?: UserInfo;
 }
 
 interface SetupResult {
@@ -29,6 +31,7 @@ export function ConnectionCard({ onStatus }: { onStatus?: (s: Status | null) => 
       const s = await api<Status>('GET', '/status');
       setStatus(s);
       onStatus?.(s);
+      if (updateTimeZone(s.user?.tz)) showToast(`Time zone set to ${s.user!.tz}`);
     } catch (err) {
       setLoadError(errorMessage(err));
       onStatus?.(null);

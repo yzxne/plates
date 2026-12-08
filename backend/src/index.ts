@@ -22,17 +22,14 @@ import { archiveOldFood, archivePreview } from './archive';
 import {
   createShortcutKey, requireShortcutKey, revokeShortcutKey, shortcutKeyStatus, shortcutLog, shortcutSleep, shortcutSummary, shortcutWeight,
 } from './shortcuts';
+import { allUsers, envFor, getUser, OWNER, rawKv, tzOf, uidOf, userIdFrom, USER_ID_RE } from './users';
 
 export default {
   fetch: (request: Request, env: Env) => handle(request, env),
   // Crons in wrangler.jsonc: weekly backup, and a 15-minute tick for the weigh-in reminder. Failures are logged.
+  // Each cron runs once per user (owner + enabled testers); one user's failure doesn't stop the others.
   scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => {
-    if (event.cron === WEEKLY_BACKUP_CRON) {
-      ctx.waitUntil(runBackup(env).catch((err) => console.error('Scheduled backup failed', err)));
-      return;
-    }
-    ctx.waitUntil(runWeighReminder(env, new Date(event.scheduledTime), (date) => weighedOn(env, date))
-      .catch((err) => console.error('Weigh-in reminder failed', err)));
+    ctx.waitUntil(runCron(event, env));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -66,13 +63,35 @@ function clientIp(request: Request): string {
   return request.headers.get('CF-Connecting-IP') ?? 'unknown';
 }
 
-async function requireSession(request: Request, env: Env): Promise<void> {
+export async function runCron(event: { cron: string; scheduledTime: number }, env: Env): Promise<void> {
+  for (const uid of await allUsers(env.PLATES_KV)) {
+    try {
+      const uenv = await envFor(env, uid);
+      if (event.cron === WEEKLY_BACKUP_CRON) {
+        // Testers who never connected Google have nothing to back up.
+        if (await uenv.PLATES_KV.get(KV_KEYS.spreadsheetId)) await runBackup(uenv);
+      } else {
+        await runWeighReminder(uenv, new Date(event.scheduledTime), (date) => weighedOn(uenv, date));
+      }
+    } catch (err) {
+      console.error(event.cron === WEEKLY_BACKUP_CRON ? 'Scheduled backup failed' : 'Weigh-in reminder failed', uid, err);
+    }
+  }
+}
+
+/** Checks the session and returns the env scoped to that user. */
+async function requireSession(request: Request, env: Env): Promise<Env> {
   if (!env.SESSION_SECRET) throw new HttpError(500, 'not_configured', 'SESSION_SECRET is not set on the backend');
   const token = bearerToken(request);
   const payload = token ? await verifyToken(env.SESSION_SECRET, token, 'session') : null;
-  if (!payload || payload.iat < (await sessionsValidAfter(env.PLATES_KV))) {
+  if (!payload) throw new HttpError(401, 'unauthorized', 'Please log in again');
+  const uid = payload.uid ?? OWNER;
+  if (uid !== OWNER && !USER_ID_RE.test(uid)) throw new HttpError(401, 'unauthorized', 'Please log in again');
+  const uenv = await envFor(env, uid); // 401 if the tester was removed or disabled
+  if (payload.iat < (await sessionsValidAfter(uenv.PLATES_KV, Date.now(), uid))) {
     throw new HttpError(401, 'unauthorized', 'Please log in again');
   }
+  return uenv;
 }
 
 export const WEEKLY_BACKUP_CRON = '0 10 * * 1';
@@ -101,6 +120,12 @@ async function sheetFor(env: Env): Promise<Sheets> {
     schemaChecked.add(key);
   }
   return sheets;
+}
+
+async function whoAmI(env: Env): Promise<{ id: string; name: string | null; owner: boolean; tz: string }> {
+  const uid = uidOf(env);
+  const u = uid === OWNER ? null : await getUser(rawKv(env), uid);
+  return { id: uid, name: u?.name ?? null, owner: uid === OWNER, tz: tzOf(env) };
 }
 
 function appRedirect(env: Env, params: Record<string, string>): Response {
@@ -143,7 +168,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   // Which notification the last (data-free) push was for. Public: the service worker has no login; reveals only "rest" or "weigh".
   if (method === 'GET' && path === '/push/last') {
-    return json({ kind: await lastKind(env) });
+    return json({ kind: await lastKind(env, url.searchParams.get('h')) });
   }
 
   if (method === 'POST' && path === '/auth/login') {
@@ -156,22 +181,35 @@ async function route(request: Request, env: Env): Promise<Response> {
         retry_after_sec: lock.retryAfterSec,
       });
     }
-    const body = await readJson<{ passcode?: unknown }>(request);
+    const body = await readJson<{ passcode?: unknown; name?: unknown }>(request);
     const passcode = typeof body.passcode === 'string' ? body.passcode : '';
     if (!passcode || passcode.length > 200) throw new HttpError(400, 'bad_passcode', 'Enter your passcode');
-    if (!(await verifyPasscode(passcode, env.PASSCODE_HASH))) {
+    // No name = the owner. A name = an invited tester (users.ts).
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (name.length > 40) throw new HttpError(400, 'bad_name', 'Name is too long');
+    const user = name ? await getUser(env.PLATES_KV, userIdFrom(name)) : null;
+    // Unknown names still run a hash check, so the reply time doesn't reveal which names exist.
+    const hash = name ? (user && !user.disabled ? user.passcode_hash : env.PASSCODE_HASH) : env.PASSCODE_HASH;
+    const ok = await verifyPasscode(passcode, hash);
+    if (!ok || (name && (!user || user.disabled))) {
       await recordFailure(env.PLATES_KV, ip);
-      throw new HttpError(401, 'wrong_passcode', 'Wrong passcode');
+      throw new HttpError(401, 'wrong_passcode', name ? 'Wrong name or passcode' : 'Wrong passcode');
     }
     await recordSuccess(env.PLATES_KV, ip);
-    const { token, exp } = await signToken(env.SESSION_SECRET, 'session', SESSION_TTL_SEC);
-    return json({ token, expires_at: new Date(exp * 1000).toISOString() });
+    const uid = user ? user.id : OWNER;
+    const { token, exp } = await signToken(env.SESSION_SECRET, 'session', SESSION_TTL_SEC, Date.now(), uid);
+    return json({ token, expires_at: new Date(exp * 1000).toISOString(), user: { id: uid, name: user ? user.name : null, tz: user ? user.tz : (env.OWNER_TZ || 'America/Chicago') } });
   }
 
   // Google redirects the browser here (no Origin header, no bearer token). The signed state proves it started from the app.
   if (method === 'GET' && path === '/oauth/google/callback') {
     const state = url.searchParams.get('state') ?? '';
-    if (!env.SESSION_SECRET || !(await verifyToken(env.SESSION_SECRET, state, 'oauth_state'))) {
+    const statePayload = env.SESSION_SECRET ? await verifyToken(env.SESSION_SECRET, state, 'oauth_state') : null;
+    if (!statePayload) return appRedirect(env, { google: 'error', reason: 'expired' });
+    let uenv: Env;
+    try {
+      uenv = await envFor(env, statePayload.uid ?? OWNER); // the Google tokens go to whoever started the sign-in
+    } catch {
       return appRedirect(env, { google: 'error', reason: 'expired' });
     }
     const error = url.searchParams.get('error');
@@ -179,7 +217,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     const code = url.searchParams.get('code');
     if (!code) return appRedirect(env, { google: 'error', reason: 'no_code' });
     try {
-      await exchangeCode(env, code, redirectUri(request.url));
+      await exchangeCode(uenv, code, redirectUri(request.url));
     } catch (err) {
       const reason = err instanceof HttpError ? err.code : 'server';
       if (!(err instanceof HttpError)) console.error('OAuth exchange failed', err);
@@ -193,15 +231,16 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   // ---------- iPhone Shortcuts (own key, not the session) ----------
   if (path.startsWith('/shortcut/')) {
-    await requireShortcutKey(request, env.PLATES_KV);
-    if (method === 'POST' && path === '/shortcut/weight') return json(await shortcutWeight(await sheetFor(env), await readJson(request)));
-    if (method === 'GET' && path === '/shortcut/summary') return json(await shortcutSummary(await sheetFor(env), new Date(), url.searchParams.get('day') ?? 'today'));
-    if (method === 'POST' && path === '/shortcut/sleep') return json(await shortcutSleep(await sheetFor(env), await readJson(request)));
+    env = await envFor(env, await requireShortcutKey(request, env.PLATES_KV));
+    if (method === 'POST' && path === '/shortcut/weight') return json(await shortcutWeight(await sheetFor(env), await readJson(request), new Date(), tzOf(env)));
+    if (method === 'GET' && path === '/shortcut/summary') return json(await shortcutSummary(await sheetFor(env), new Date(), url.searchParams.get('day') ?? 'today', tzOf(env)));
+    if (method === 'POST' && path === '/shortcut/sleep') return json(await shortcutSleep(await sheetFor(env), await readJson(request), new Date(), tzOf(env)));
     if (method === 'POST' && path === '/shortcut/log') return json(await shortcutLog(env, await sheetFor(env), await readJson(request)));
     throw new HttpError(404, 'not_found', 'Not found');
   }
 
-  await requireSession(request, env);
+  env = await requireSession(request, env);
+  const uid = uidOf(env);
 
   // ---------- Move old food rows to FoodArchive ----------
   if (method === 'GET' && path === '/food/archive') return json(await archivePreview(await sheetFor(env)));
@@ -222,16 +261,16 @@ async function route(request: Request, env: Env): Promise<Response> {
     });
   }
 
-  if (method === 'GET' && path === '/shortcut-key') return json(await shortcutKeyStatus(env.PLATES_KV));
-  if (method === 'POST' && path === '/shortcut-key') return json(await createShortcutKey(env.PLATES_KV));
-  if (method === 'POST' && path === '/shortcut-key/revoke') { await revokeShortcutKey(env.PLATES_KV); return json({ ok: true }); }
+  if (method === 'GET' && path === '/shortcut-key') return json(await shortcutKeyStatus(env));
+  if (method === 'POST' && path === '/shortcut-key') return json(await createShortcutKey(env));
+  if (method === 'POST' && path === '/shortcut-key/revoke') { await revokeShortcutKey(env); return json({ ok: true }); }
 
-  if (method === 'GET' && path === '/auth/check') return json({ ok: true });
+  if (method === 'GET' && path === '/auth/check') return json({ ok: true, user: await whoAmI(env) });
 
   // Signs out every other device (e.g. a lost phone). This device gets a fresh session.
   if (method === 'POST' && path === '/auth/logout-others') {
-    await revokeOtherSessions(env.PLATES_KV);
-    const { token, exp } = await signToken(env.SESSION_SECRET!, 'session', SESSION_TTL_SEC);
+    await revokeOtherSessions(env.PLATES_KV, Date.now(), uid);
+    const { token, exp } = await signToken(env.SESSION_SECRET!, 'session', SESSION_TTL_SEC, Date.now(), uid);
     return json({ token, expires_at: new Date(exp * 1000).toISOString() });
   }
 
@@ -256,12 +295,13 @@ async function route(request: Request, env: Env): Promise<Response> {
     return json({
       backend: { missing_secrets: missingSecrets, usda_key: !!env.USDA_API_KEY, fatsecret: fatSecretConfigured(env) },
       google: { connected: fresh.connected, reconnect_needed: fresh.reconnectNeeded },
+      user: await whoAmI(env),
       sheet,
     });
   }
 
   if (method === 'POST' && path === '/oauth/google/start') {
-    const { token } = await signToken(env.SESSION_SECRET!, 'oauth_state', STATE_TTL_SEC);
+    const { token } = await signToken(env.SESSION_SECRET!, 'oauth_state', STATE_TTL_SEC, Date.now(), uid);
     return json({ url: buildAuthUrl(env, redirectUri(request.url), token) });
   }
 
@@ -287,7 +327,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         throw err;
       }
     }
-    const created = await Sheets.create(token, 'Plates');
+    const created = await Sheets.create(token, 'Plates', tzOf(env));
     await env.PLATES_KV.put(KV_KEYS.spreadsheetId, created.spreadsheetId);
     return json({ created: true, spreadsheet_id: created.spreadsheetId, url: created.url, addedTabs: [], addedColumns: [], problems: [] });
   }
@@ -339,8 +379,8 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   // ---------- AI estimates ----------
   if (method === 'GET' && path === '/ai/usage') {
-    const u = await monthUsage(await sheetFor(env));
-    return json({ month_total: u.total, count: u.count, cap: u.cap, configured: !!env.ANTHROPIC_API_KEY });
+    const u = await monthUsage(await sheetFor(env), Date.now(), env);
+    return json({ month_total: u.total, count: u.count, cap: u.cap, server_cap: u.server_cap, configured: !!env.ANTHROPIC_API_KEY });
   }
   if (method === 'POST' && path === '/ai/meal-scan') {
     const body = await readJson<{ images?: unknown; description?: unknown; context?: unknown }>(request, 7_000_000);

@@ -4,6 +4,7 @@ import { chicagoDate } from '../../shared/schema';
 import type { Env } from './env';
 import { HttpError } from './http';
 import { sendToAll } from './push';
+import { tzOf } from './users';
 
 const KEY = 'remind:weigh';
 const SENT_KEY = 'remind:weigh:sent'; // "YYYY-MM-DD:n" = reminders already sent today
@@ -31,8 +32,8 @@ export async function setWeighReminder(env: Env, body: unknown): Promise<WeighRe
 }
 
 /** Minutes after midnight in Central time, rounded down to the quarter hour. */
-export function chicagoMinutes(at: Date): number {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+export function chicagoMinutes(at: Date, tz = 'America/Chicago'): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(at).map((x) => [x.type, x.value]));
   return Number(p.hour) * 60 + Math.floor(Number(p.minute) / 15) * 15;
 }
@@ -54,9 +55,10 @@ export function dueIndex(r: WeighReminder, minutes: number): number | null {
 export async function runWeighReminder(env: Env, at: Date, weighedToday: (date: string) => Promise<boolean>): Promise<'off' | 'not_time' | 'already_sent' | 'weighed' | 'sent'> {
   const r = await getWeighReminder(env);
   if (!r.on) return 'off';
-  const k = dueIndex(r, chicagoMinutes(at));
+  const tz = tzOf(env);
+  const k = dueIndex(r, chicagoMinutes(at, tz));
   if (k == null) return 'not_time';
-  const today = chicagoDate(at);
+  const today = chicagoDate(at, tz);
   const [day, n] = ((await env.PLATES_KV.get(SENT_KEY)) ?? '').split(':');
   const sentToday = day === today ? Number(n) || 0 : 0;
   if (sentToday > k) return 'already_sent';

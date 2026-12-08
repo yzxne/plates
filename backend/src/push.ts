@@ -4,14 +4,22 @@
 import { b64urlEncode } from './crypto';
 import type { Env } from './env';
 import { HttpError } from './http';
+import { envFor, OWNER, rawKv, uidOf } from './users';
 
 export const PUSH_SUBJECT = 'https://github.com/yzxne/plates';
 const SUBS_KEY = 'push:subs';
 // Pushes carry no data, so the phone asks /push/last which notification to show.
 const LAST_KEY = 'push:last';
 export type PushKind = 'rest' | 'weigh';
-export async function lastKind(env: Env): Promise<PushKind> {
-  return (await env.PLATES_KV.get(LAST_KEY)) === 'weigh' ? 'weigh' : 'rest';
+// Per device too (global KV, keyed by a hash of the push endpoint), so the service worker can ask without a login
+// and testers never see each other's. No hash given → the owner's (service workers from before multi-user).
+const lastKeyFor = (hash: string) => `push:last:${hash}`;
+export async function endpointHash(endpoint: string): Promise<string> {
+  return b64urlEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))));
+}
+export async function lastKind(env: Env, hash?: string | null): Promise<PushKind> {
+  const key = hash && /^[A-Za-z0-9_-]{43}$/.test(hash) ? lastKeyFor(hash) : LAST_KEY;
+  return (await rawKv(env).get(key)) === 'weigh' ? 'weigh' : 'rest';
 }
 const MAX_SUBS = 5;
 
@@ -70,6 +78,7 @@ export async function sendToAll(env: Env, kind: PushKind = 'rest'): Promise<{ se
   let sent = 0;
   let removed = 0;
   for (const s of await listSubs(env)) {
+    await rawKv(env).put(lastKeyFor(await endpointHash(s.endpoint)), kind, { expirationTtl: 86_400 });
     const jwt = await vapidJwt(priv, new URL(s.endpoint).origin);
     const res = await fetch(s.endpoint, {
       method: 'POST',
@@ -87,16 +96,19 @@ export async function sendToAll(env: Env, kind: PushKind = 'rest'): Promise<{ se
   return { sent, removed };
 }
 
-// ---------- Scheduling (one Durable Object, one alarm) ----------
+// ---------- Scheduling (one Durable Object per user, one alarm each) ----------
 
-/** Holds the single pending rest-timer alarm. SQLite-backed, available on the Workers free plan. */
+const timerName = (uid: string) => (uid === OWNER ? 'rest' : `rest:${uid}`);
+
+/** Holds one user's pending rest-timer alarm. SQLite-backed, available on the Workers free plan. */
 export class RestTimer {
   constructor(private ctx: DurableObjectState, private env: Env) {}
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/schedule') {
-      const { at } = (await request.json()) as { at: number };
+      const { at, uid } = (await request.json()) as { at: number; uid?: string };
+      await this.ctx.storage.put('uid', uid ?? OWNER);
       await this.ctx.storage.setAlarm(at);
       return new Response('ok');
     }
@@ -108,20 +120,21 @@ export class RestTimer {
   }
 
   async alarm(): Promise<void> {
-    await sendToAll(this.env);
+    const uid = (await this.ctx.storage.get<string>('uid')) ?? OWNER;
+    await sendToAll(await envFor(this.env, uid));
   }
 }
 
 export async function scheduleRest(env: Env, seconds: number, nowMs = Date.now()): Promise<number> {
   if (!env.REST_TIMER) throw new HttpError(500, 'push_not_configured', 'Rest timer scheduling is not set up');
   const at = nowMs + Math.round(seconds * 1000);
-  const stub = env.REST_TIMER.get(env.REST_TIMER.idFromName('rest'));
-  await stub.fetch('https://do/schedule', { method: 'POST', body: JSON.stringify({ at }) });
+  const stub = env.REST_TIMER.get(env.REST_TIMER.idFromName(timerName(uidOf(env))));
+  await stub.fetch('https://do/schedule', { method: 'POST', body: JSON.stringify({ at, uid: uidOf(env) }) });
   return at;
 }
 
 export async function cancelRest(env: Env): Promise<void> {
   if (!env.REST_TIMER) return;
-  const stub = env.REST_TIMER.get(env.REST_TIMER.idFromName('rest'));
+  const stub = env.REST_TIMER.get(env.REST_TIMER.idFromName(timerName(uidOf(env))));
   await stub.fetch('https://do/cancel', { method: 'POST' });
 }

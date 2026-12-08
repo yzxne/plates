@@ -1,7 +1,7 @@
 // Weigh-ins (Weights tab). Trend weight and charts come in Phase 5.
 import type { Row } from '../../shared/schema';
 import { readTabs, uuid, write } from './foodData';
-import { APP_TIMEZONE } from '../../shared/schema';
+import { appTimeZone } from '../../shared/schema';
 import { today } from './dates';
 
 export interface WeighIn { id: string; date: string; time: string; weight_lb: number; body_fat_pct: number | null }
@@ -30,7 +30,7 @@ export function lastWeight(): WeighIn | null {
 }
 
 export async function addWeight(weight_lb: number, date = today()): Promise<{ w: WeighIn; ok: boolean }> {
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: APP_TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: appTimeZone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   const w: WeighIn = { id: uuid(), date, time, weight_lb: Math.round(weight_lb * 10) / 10, body_fat_pct: null };
   const ok = await write('/sheet/append', { tab: 'Weights', rows: [{ id: w.id, date, time, weight_lb: w.weight_lb }] }, `Weigh-in ${w.weight_lb} lb`);
   cache = [w, ...(cache ?? [])];

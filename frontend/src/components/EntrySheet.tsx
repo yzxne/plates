@@ -1,3 +1,4 @@
+import { appTimeZone } from '../../../shared/schema';
 // Edit a logged food. Same card as Add food: name, amount (servings or grams), calories + macros, meal, Save.
 // Entries without a saved food (quick add, AI, imported) scale by servings, and their numbers can be edited directly.
 import { useEffect, useState } from 'preact/hooks';
@@ -29,7 +30,7 @@ function timeLabel(e: LogEntry): string {
   const m = /(\d{1,2}:\d{2}\s*[ap]m)/i.exec(e.entry_method.startsWith('import') ? e.notes : '');
   if (m) return m[1]!.replace(/\s*([ap])m/i, (_x, a: string) => ` ${a.toUpperCase()}M`);
   if (!e.logged_at) return '';
-  return new Date(e.logged_at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+  return new Date(e.logged_at).toLocaleTimeString('en-US', { timeZone: appTimeZone(), hour: 'numeric', minute: '2-digit' });
 }
 
 export function EntrySheet({ entry, onClose, onSaved, onDeleted }: Props) {

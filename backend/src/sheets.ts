@@ -85,10 +85,10 @@ export function parseValues(values: unknown[][] | undefined): ParsedTab {
 }
 
 /** Body for spreadsheets.create: every tab, frozen header row, default settings. */
-export function buildCreateBody(title: string, nowMs = Date.now()) {
+export function buildCreateBody(title: string, nowMs = Date.now(), timeZone = 'America/Chicago') {
   const ts = nowIso(nowMs);
   return {
-    properties: { title, timeZone: 'America/Chicago' },
+    properties: { title, timeZone },
     sheets: TAB_NAMES.map((tab, index) => {
       const headers = TABS[tab];
       const rows: Cell[][] = [[...headers]];
@@ -118,8 +118,8 @@ export function buildCreateBody(title: string, nowMs = Date.now()) {
 export class Sheets {
   constructor(private token: string, public readonly spreadsheetId: string) {}
 
-  static async create(token: string, title = 'Plates', nowMs = Date.now()): Promise<{ spreadsheetId: string; url: string }> {
-    const res = (await googleFetch(token, API, { method: 'POST', body: JSON.stringify(buildCreateBody(title, nowMs)) })) as {
+  static async create(token: string, title = 'Plates', timeZone = 'America/Chicago', nowMs = Date.now()): Promise<{ spreadsheetId: string; url: string }> {
+    const res = (await googleFetch(token, API, { method: 'POST', body: JSON.stringify(buildCreateBody(title, nowMs, timeZone)) })) as {
       spreadsheetId: string;
       spreadsheetUrl: string;
     };

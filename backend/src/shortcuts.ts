@@ -3,13 +3,14 @@
 import { nameScore } from '../../shared/ai';
 import { targetsFor, type StoredCheckIn } from '../../shared/coaching';
 import { entryToRow, foodToRow, makeEntry, rowToEntry, rowToFood, totals, type Food, type LogEntry } from '../../shared/nutrition';
-import { chicagoDate, mealForMinutes, type Row } from '../../shared/schema';
+import { chicagoDate, DEFAULT_TIMEZONE, mealForMinutes, type Row } from '../../shared/schema';
 import { cleanContext, estimate } from './ai';
 import { b64urlEncode, randomBytes, timingSafeEqual } from './crypto';
 import type { Env } from './env';
 import { searchUsda } from './food';
 import { HttpError } from './http';
 import { applyFilters, type Sheets } from './sheets';
+import { kvPrefix, OWNER, rawKv, uidOf } from './users';
 
 const KEY_HASH = 'shortcut:key_hash';
 const KEY_CREATED = 'shortcut:key_created';
@@ -19,41 +20,55 @@ async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 }
 
+// Testers' keys are found through a global map "skey:<hash>" → user id. The owner's key also lives at the
+// original unprefixed KEY_HASH (keys made before multi-user have no map entry).
+const mapKey = (hash: string) => `skey:${hash}`;
+
 /** Makes a new key (shown once). Only its hash is stored, so a KV leak can't be replayed. Replaces any old key. */
-export async function createShortcutKey(kv: KVNamespace, nowMs = Date.now()): Promise<{ key: string; created_at: string }> {
+export async function createShortcutKey(env: Env, nowMs = Date.now()): Promise<{ key: string; created_at: string }> {
+  await revokeShortcutKey(env);
   const key = PREFIX + b64urlEncode(randomBytes(32));
   const created_at = new Date(nowMs).toISOString();
-  await kv.put(KEY_HASH, b64urlEncode(await sha256(key)));
-  await kv.put(KEY_CREATED, created_at);
+  const hash = b64urlEncode(await sha256(key));
+  await env.PLATES_KV.put(KEY_HASH, hash);
+  await env.PLATES_KV.put(KEY_CREATED, created_at);
+  await rawKv(env).put(mapKey(hash), uidOf(env));
   return { key, created_at };
 }
 
-export async function revokeShortcutKey(kv: KVNamespace): Promise<void> {
-  await kv.delete(KEY_HASH);
-  await kv.delete(KEY_CREATED);
+export async function revokeShortcutKey(env: Env): Promise<void> {
+  const old = await env.PLATES_KV.get(KEY_HASH);
+  if (old) await rawKv(env).delete(mapKey(old));
+  await env.PLATES_KV.delete(KEY_HASH);
+  await env.PLATES_KV.delete(KEY_CREATED);
 }
 
-export async function shortcutKeyStatus(kv: KVNamespace): Promise<{ exists: boolean; created_at: string | null }> {
-  const [h, c] = await Promise.all([kv.get(KEY_HASH), kv.get(KEY_CREATED)]);
+export async function shortcutKeyStatus(env: Env): Promise<{ exists: boolean; created_at: string | null }> {
+  const [h, c] = await Promise.all([env.PLATES_KV.get(KEY_HASH), env.PLATES_KV.get(KEY_CREATED)]);
   return { exists: !!h, created_at: h ? c : null };
 }
 
-export async function requireShortcutKey(request: Request, kv: KVNamespace): Promise<void> {
+/** Checks the Shortcuts key and returns whose it is. `kv` is the raw (unscoped) namespace. */
+export async function requireShortcutKey(request: Request, kv: KVNamespace): Promise<string> {
+  const bad = () => new HttpError(401, 'bad_shortcut_key', 'Shortcuts key missing or revoked. Make a new one in Plates → Settings → Shortcuts.');
   const m = /^Bearer\s+(plk_[A-Za-z0-9_-]{20,100})$/.exec(request.headers.get('Authorization') ?? '');
-  const stored = await kv.get(KEY_HASH);
-  if (!m || !stored) throw new HttpError(401, 'bad_shortcut_key', 'Shortcuts key missing or revoked. Make a new one in Plates → Settings → Shortcuts.');
+  if (!m) throw bad();
   const actual = b64urlEncode(await sha256(m[1]!));
-  if (!timingSafeEqual(new TextEncoder().encode(actual), new TextEncoder().encode(stored))) {
-    throw new HttpError(401, 'bad_shortcut_key', 'Shortcuts key missing or revoked. Make a new one in Plates → Settings → Shortcuts.');
-  }
+  const mapped = await kv.get(mapKey(actual));
+  // The map entry is only trusted if that user's stored hash still matches (it is removed on revoke, but be strict).
+  const uid = mapped ?? OWNER;
+  const stored = await kv.get(kvPrefix(uid) + KEY_HASH);
+  if (!stored || !timingSafeEqual(new TextEncoder().encode(actual), new TextEncoder().encode(stored))) throw bad();
+  return uid;
 }
 
-const chicagoTime = (at: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+// tz = the key owner's time zone (users.ts); index.ts passes it in.
+const chicagoTime = (at: Date, tz: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
 const live = (rows: Row[]) => applyFilters(rows, undefined, false);
 
 // ---------- Weight (Apple Health → Plates) ----------
 
-export async function shortcutWeight(sheets: Sheets, body: { weight?: unknown; unit?: unknown; date?: unknown; force?: unknown }, now = new Date()) {
+export async function shortcutWeight(sheets: Sheets, body: { weight?: unknown; unit?: unknown; date?: unknown; force?: unknown }, now = new Date(), tz = DEFAULT_TIMEZONE) {
   // No weigh-in found in Health today → the shortcut sends nothing. That's normal, not an error.
   if (body.weight == null || (typeof body.weight === 'string' && body.weight.trim() === '')) {
     return { ok: true, added: false, message: 'No weight from Health today — nothing logged.' };
@@ -62,7 +77,7 @@ export async function shortcutWeight(sheets: Sheets, body: { weight?: unknown; u
   const unit = String(body.unit ?? 'lb').toLowerCase();
   if (unit.startsWith('kg')) w *= 2.2046226218;
   if (!(w > 50 && w < 800)) throw new HttpError(400, 'bad_weight', 'Send a weight between 50 and 800 lb (or the same in kg with "unit": "kg").');
-  const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : chicagoDate(now);
+  const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : chicagoDate(now, tz);
   const weight_lb = Math.round(w * 10) / 10;
   const all = live((await sheets.readTabs(['Weights'])).Weights!.rows.map((r) => r.data));
   const today = all.filter((r) => String(r.date) === date);
@@ -76,7 +91,7 @@ export async function shortcutWeight(sheets: Sheets, body: { weight?: unknown; u
   if (today.some((r) => Math.abs(Number(r.weight_lb) - weight_lb) < 0.05)) {
     return { ok: true, added: false, message: `Already logged ${weight_lb} lb for ${date}.` };
   }
-  await sheets.append('Weights', [{ id: crypto.randomUUID(), date, time: chicagoTime(now), weight_lb, notes: 'Apple Health (Shortcut)' }]);
+  await sheets.append('Weights', [{ id: crypto.randomUUID(), date, time: chicagoTime(now, tz), weight_lb, notes: 'Apple Health (Shortcut)' }]);
   return { ok: true, added: true, message: `Logged ${weight_lb} lb.` };
 }
 
@@ -86,15 +101,15 @@ export async function shortcutWeight(sheets: Sheets, body: { weight?: unknown; u
  * "23:40", "11:40 PM", "Nov 16, 2026 at 11:40 PM" (iOS uses a narrow no-break space before PM),
  * or an ISO date-time → "HH:MM". ISO with a zone is converted to Central; text times are taken as written.
  */
-export function toClock(v: unknown, pick: 'first' | 'last' = 'first'): string {
+export function toClock(v: unknown, pick: 'first' | 'last' = 'first', tz = DEFAULT_TIMEZONE): string {
   // A list (Shortcuts sends every sample's Start/End Date when you pick that property on [Health Samples]):
   // samples are sorted oldest first, so bedtime = first, wake = last.
-  if (Array.isArray(v)) return toClock(pick === 'first' ? v[0] : v.at(-1));
+  if (Array.isArray(v)) return toClock(pick === 'first' ? v[0] : v.at(-1), 'first', tz);
   const s = String(v ?? '').replace(/[  ]/g, ' ').trim();
   if (!s) return '';
   if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
     const d = new Date(s);
-    return Number.isNaN(d.getTime()) ? '' : chicagoTime(d);
+    return Number.isNaN(d.getTime()) ? '' : chicagoTime(d, tz);
   }
   const all = [...s.matchAll(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp]\.?[Mm]\.?)?/g)];
   const m = pick === 'first' ? all[0] : all.at(-1);
@@ -106,7 +121,7 @@ export function toClock(v: unknown, pick: 'first' | 'last' = 'first'): string {
     return h < 24 && Number(m[2]) < 60 ? `${String(h).padStart(2, '0')}:${m[2]}` : '';
   }
   const d = new Date(s);
-  return Number.isNaN(d.getTime()) || !/\d{4}/.test(s) ? '' : chicagoTime(d);
+  return Number.isNaN(d.getTime()) || !/\d{4}/.test(s) ? '' : chicagoTime(d, tz);
 }
 
 /** Minutes asleep from what the Shortcut sends. Health durations come as seconds; people type hours. */
@@ -123,7 +138,7 @@ export function sleepMinutes(body: { hours?: unknown; minutes?: unknown; seconds
   return null;
 }
 
-export async function shortcutSleep(sheets: Sheets, body: Record<string, unknown>, now = new Date()) {
+export async function shortcutSleep(sheets: Sheets, body: Record<string, unknown>, now = new Date(), tz = DEFAULT_TIMEZONE) {
   const raw = sleepMinutes(body);
   if (raw == null) {
     // Echo what arrived so a broken Shortcut variable is easy to spot.
@@ -134,8 +149,8 @@ export async function shortcutSleep(sheets: Sheets, body: Record<string, unknown
   if (asleep_min < 30 || asleep_min > 16 * 60) {
     throw new HttpError(400, 'bad_sleep', `${asleep_min} minutes doesn't look like a night's sleep. Send "seconds", "minutes" or "hours" asleep.`);
   }
-  const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : chicagoDate(now);
-  const bed_time = toClock(body.bed, 'first'), wake_time = toClock(body.wake, 'last');
+  const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : chicagoDate(now, tz);
+  const bed_time = toClock(body.bed, 'first', tz), wake_time = toClock(body.wake, 'last', tz);
   const row = { date, asleep_min, ...(bed_time && { bed_time }), ...(wake_time && { wake_time }), notes: 'Apple Health (Shortcut)' };
   // One night per morning: running it again replaces that morning's numbers.
   await sheets.upsertBy('Sleep', 'date', [row]);
@@ -163,9 +178,9 @@ async function dayTotals(sheets: Sheets, date: string) {
 }
 
 /** `day`: "today" (default), "yesterday", or YYYY-MM-DD — e.g. a morning Shortcut sends yesterday's totals to Apple Health. */
-export async function shortcutSummary(sheets: Sheets, now = new Date(), day = 'today') {
+export async function shortcutSummary(sheets: Sheets, now = new Date(), day = 'today', tz = DEFAULT_TIMEZONE) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day
-    : day === 'yesterday' ? chicagoDate(new Date(now.getTime() - 86400000)) : chicagoDate(now);
+    : day === 'yesterday' ? chicagoDate(new Date(now.getTime() - 86400000), tz) : chicagoDate(now, tz);
   const { entries, t, target, complete } = await dayTotals(sheets, date);
   const left = target ? target.kcal - t.kcal : null;
   const k = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -189,11 +204,12 @@ function matchSaved(name: string, foods: Food[]): Food | undefined {
 }
 
 export async function shortcutLog(env: Env, sheets: Sheets, body: { text?: unknown; meal?: unknown }, now = new Date()) {
+  const tz = env.TZ ?? DEFAULT_TIMEZONE;
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (text.length < 2 || text.length > 300) throw new HttpError(400, 'bad_text', 'Say what you ate, e.g. "2 eggs and a slice of toast".');
-  const date = chicagoDate(now);
+  const date = chicagoDate(now, tz);
   const settings = await sheets.readSettings();
-  const [h, m] = chicagoTime(now).split(':').map(Number) as [number, number];
+  const [h, m] = chicagoTime(now, tz).split(':').map(Number) as [number, number];
   const meal = (['breakfast', 'lunch', 'dinner', 'snack'] as const).find((x) => x === body.meal) ?? mealForMinutes(h * 60 + m, settings);
 
   const est = await estimate(env, sheets, { description: text, images: [], context: { ...cleanContext({}), hasSide: false } }, now.getTime());

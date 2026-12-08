@@ -1,3 +1,4 @@
+import { appTimeZone } from '../../../shared/schema';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MEAL_LABELS, MEALS, makeEntry, totals, type LogEntry, type Meal, type Nutrients } from '../../../shared/nutrition';
@@ -425,7 +426,7 @@ function entryMinutes(e: LogEntry): number {
   if (cal) return (Number(cal[1]) % 12 + (cal[3]!.toLowerCase() === 'p' ? 12 : 0)) * 60 + Number(cal[2]);
   if (e.logged_at) {
     const at = new Date(e.logged_at);
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: appTimeZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
       .formatToParts(at).map((p) => [p.type, p.value]));
     // Logged on the same day → use that time; logged later (catch-up) → the meal's usual time.
     if (`${parts.year}-${parts.month}-${parts.day}` === e.date) return Number(parts.hour) * 60 + Number(parts.minute);

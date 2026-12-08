@@ -4,7 +4,7 @@
 import { mealForMinutes } from './schema';
 import type { LogEntry, Nutrients } from './nutrition';
 import type { Exercise, SetType, Workout, WorkoutExercise } from './training';
-import { APP_TIMEZONE } from './schema';
+import { appTimeZone } from './schema';
 
 // ---------- Helpers ----------
 
@@ -84,7 +84,7 @@ export function minutesFrom12h(t: string): number | null {
 
 function tzOffsetMin(at: Date): number {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: APP_TIMEZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: appTimeZone(), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   }).formatToParts(at).map((p) => [p.type, p.value]));
   const asUtc = Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!);

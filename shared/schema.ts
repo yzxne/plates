@@ -318,11 +318,19 @@ export function mealForMinutes(minutes: number, settings: Record<string, string>
 
 // ---------- Time helpers ----------
 
-export const APP_TIMEZONE = 'America/Chicago';
+// Each user has a time zone (owner: America/Chicago). The app sets it once after login (setAppTimeZone).
+// The Worker serves several users at once, so backend code never sets it: it passes the user's tz explicitly.
+export const DEFAULT_TIMEZONE = 'America/Chicago';
+let appTz = DEFAULT_TIMEZONE;
+export function appTimeZone(): string { return appTz; }
+export function setAppTimeZone(tz: string | null | undefined): void {
+  if (!tz) return;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); appTz = tz; } catch { /* unknown zone: keep the old one */ }
+}
 
-/** Calendar date (YYYY-MM-DD) in America/Chicago for the given instant. */
-export function chicagoDate(at: Date = new Date()): string {
+/** Calendar date (YYYY-MM-DD) in the user's time zone for the given instant. (Named from when it was always Chicago.) */
+export function chicagoDate(at: Date = new Date(), tz: string = appTz): string {
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: APP_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(at);
 }

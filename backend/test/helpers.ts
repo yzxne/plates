@@ -19,6 +19,10 @@ export class MemoryKV {
     this.writes++;
     this.store.delete(key);
   }
+  async list(opts: { prefix?: string } = {}): Promise<{ keys: { name: string }[]; list_complete: true; cacheStatus: null }> {
+    const keys = [...this.store.keys()].filter((k) => k.startsWith(opts.prefix ?? '')).sort().map((name) => ({ name }));
+    return { keys, list_complete: true, cacheStatus: null };
+  }
 }
 
 export const TEST_ORIGIN = 'https://yzxne.github.io';

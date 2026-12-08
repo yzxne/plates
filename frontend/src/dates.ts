@@ -1,4 +1,4 @@
-import { APP_TIMEZONE, chicagoDate } from '../../shared/schema';
+import { appTimeZone, chicagoDate } from '../../shared/schema';
 
 export const today = () => chicagoDate();
 
@@ -18,7 +18,7 @@ export function dateLabel(date: string, now = today()): string {
 
 /** Current hour (with fraction) on the America/Chicago clock. */
 export function chicagoHour(at: Date = new Date()): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: APP_TIMEZONE, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(at);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: appTimeZone(), hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(at);
   const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
   const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
   return h + m / 60;

@@ -2,6 +2,14 @@
 
 Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development Brief.md`) and `Plates Brief Changes.md` describe the original plan; this note is what changed since. Newest first. Schema changes need a Worker deploy (`cd backend; npx wrangler deploy`) before the app uses them.
 
+## 2026-12-08 — Invited testers (multi-user)
+- A few invited testers can use the same deployment, each with their own name, passcode, time zone and Google Sheet in their own Drive. Setup and commands: `docs/testers.md`.
+- The owner's login and stored data are unchanged. Testers' data lives under `u:<id>:` in KV; crons, Shortcuts keys, notifications, the rest timer and backups are per user.
+- Testers' AI scans have a server-side monthly cap (default $1), since they bill to the owner's key.
+- The login screen has **Signing in with a name?** for testers. If a different person signs in on the same phone, the previous person's local data is cleared.
+- Time zone is per user. The owner's stays America/Chicago (override with the `OWNER_TZ` Worker var).
+- **Needs a Worker deploy.** Deploy the Worker before the app. The new app works with the old Worker, but testers can't sign in until the Worker is updated.
+
 ## 2026-12-07 — Fix list: units, recents, protein, photo AI, Sheets busy
 - **Household units:** the amount picker has a **More…** menu: tsp, tbsp, cup, oz, handful, piece. Exact when the label serving names the unit ("2 tbsp (32 g)" → 16 g/tbsp); otherwise a typical value for that kind of food, marked ≈ (`shared/units.ts`).
 - **Recent foods:** ordered by how often and how recently you log them (each log counts ½ per 2 weeks of age; logs at the current meal count double). Top 10 shown, **Show N more** for the rest (up to 40).

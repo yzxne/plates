@@ -7,6 +7,7 @@ export interface TokenPayload {
   iat: number; // seconds
   exp: number; // seconds
   nonce: string;
+  uid?: string; // missing = the owner (tokens issued before multi-user)
 }
 
 export const SESSION_TTL_SEC = 30 * 24 * 3600; // 30 days
@@ -15,9 +16,10 @@ export const STATE_TTL_SEC = 10 * 60; // 10 minutes
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export async function signToken(secret: string, typ: TokenType, ttlSec: number, nowMs = Date.now()): Promise<{ token: string; exp: number }> {
+export async function signToken(secret: string, typ: TokenType, ttlSec: number, nowMs = Date.now(), uid?: string): Promise<{ token: string; exp: number }> {
   const iat = Math.floor(nowMs / 1000);
   const payload: TokenPayload = { typ, iat, exp: iat + ttlSec, nonce: b64urlEncode(randomBytes(12)) };
+  if (uid && uid !== 'owner') payload.uid = uid;
   const body = b64urlEncode(enc.encode(JSON.stringify(payload)));
   const sig = await hmacSign(secret, `${typ}.${body}`);
   return { token: `${body}.${sig}`, exp: payload.exp };
@@ -44,23 +46,25 @@ export async function verifyToken(secret: string, token: string, typ: TokenType,
 // so other instances notice within ~30 s plus KV propagation (up to ~60 s).
 
 export const SESSIONS_VALID_AFTER_KEY = 'auth:sessions_valid_after';
-let validAfterCache: { value: number; at: number } | null = null;
+const validAfterCache = new Map<string, { value: number; at: number }>(); // per user
 
-export async function sessionsValidAfter(kv: KVNamespace, nowMs = Date.now()): Promise<number> {
-  if (validAfterCache && nowMs - validAfterCache.at < 30_000) return validAfterCache.value;
+/** kv is the user's scoped KV; uid keys the in-memory cache. */
+export async function sessionsValidAfter(kv: KVNamespace, nowMs = Date.now(), uid = 'owner'): Promise<number> {
+  const c = validAfterCache.get(uid);
+  if (c && nowMs - c.at < 30_000) return c.value;
   const value = Number(await kv.get(SESSIONS_VALID_AFTER_KEY)) || 0;
-  validAfterCache = { value, at: nowMs };
+  validAfterCache.set(uid, { value, at: nowMs });
   return value;
 }
 
-export async function revokeOtherSessions(kv: KVNamespace, nowMs = Date.now()): Promise<void> {
+export async function revokeOtherSessions(kv: KVNamespace, nowMs = Date.now(), uid = 'owner'): Promise<void> {
   const value = Math.floor(nowMs / 1000);
   await kv.put(SESSIONS_VALID_AFTER_KEY, String(value));
-  validAfterCache = { value, at: nowMs };
+  validAfterCache.set(uid, { value, at: nowMs });
 }
 
 export function _resetSessionCache(): void {
-  validAfterCache = null;
+  validAfterCache.clear();
 }
 
 export function bearerToken(request: Request): string | null {

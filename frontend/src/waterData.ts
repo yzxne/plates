@@ -1,3 +1,4 @@
+import { appTimeZone } from '../../shared/schema';
 // Water tab: one row per tap. Caloric drinks (regular Monster) also add a FoodLog entry so calories stay right.
 import type { Row } from '../../shared/schema';
 import { readTabs, uuid, write } from './foodData';
@@ -30,7 +31,7 @@ export async function loadWater(date: string): Promise<Sip[]> {
 }
 
 export async function addSip(date: string, k: WaterKind): Promise<Sip> {
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: appTimeZone(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
   const s: Sip = { id: uuid(), date, time, oz: k.oz, kind: k.id };
   await write('/sheet/append', { tab: 'Water', rows: [{ ...s }] }, `${k.label} ${k.oz} oz`);
   return s;

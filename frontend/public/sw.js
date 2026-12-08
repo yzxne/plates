@@ -11,7 +11,14 @@ async function pushKind() {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 4000);
-    const r = await fetch(API + '/push/last', { signal: ctrl.signal, cache: 'no-store' });
+    // Which user's push this was: the API keys "last kind" by a hash of this device's push endpoint.
+    let q = '';
+    const sub = await self.registration.pushManager.getSubscription();
+    if (sub) {
+      const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint)));
+      q = '?h=' + btoa(String.fromCharCode(...d)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    const r = await fetch(API + '/push/last' + q, { signal: ctrl.signal, cache: 'no-store' });
     clearTimeout(t);
     const { kind } = await r.json();
     return kind === 'weigh' ? 'weigh' : 'rest';

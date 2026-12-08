@@ -1,5 +1,11 @@
 export interface Env {
-  PLATES_KV: KVNamespace;
+  PLATES_KV: KVNamespace; // per-user view once a request is signed in (see users.ts)
+
+  // Set by scopeEnv() (users.ts), never in wrangler config
+  RAW_KV?: KVNamespace; // the unscoped namespace, for global keys
+  UID?: string; // "owner" or a tester id
+  TZ?: string; // the signed-in user's IANA time zone
+  OWNER_TZ?: string; // optional var: the owner's time zone (default America/Chicago)
 
   // Plain vars (wrangler.jsonc / .dev.vars)
   ALLOWED_ORIGINS: string; // comma-separated, e.g. "https://yzxne.github.io"
