@@ -1,3 +1,4 @@
+import { estimateNote, startEstimator } from '../startEstimate';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { today } from '../dates';
 import { loadSleep, nightOf, SHORT_SLEEP_MIN, sleepLabel, type Night } from '../sleepData';
@@ -28,7 +29,7 @@ import { cancelRestPush, scheduleRestPush } from '../push';
 import { unlockAudio } from '../sound';
 import { showToast } from '../toast';
 import { uuid } from '../foodData';
-import { forRecords, loadRoutines, saveExercise, saveRoutine, saveWorkout } from '../trainData';
+import { askMinutes, forRecords, loadRoutines, saveExercise, saveRoutine, saveWorkout } from '../trainData';
 
 interface Props {
   exercises: Exercise[];
@@ -201,10 +202,11 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     const doneSets = cur.sets.filter((s) => s.completed).length;
     if (doneSets && !confirm(`Replace ${oldName} with ${e.name}? The ${doneSets} set${doneSets > 1 ? 's' : ''} you checked off for ${oldName} will be removed.`)) return;
     const prev = previousSets(e.id, history);
+    const est = prev.length ? null : startEstimator([...exMap.values()], history)(e.id);
     update((x) => {
       x.exercises[ei] = {
-        exercise_id: e.id, rest_sec: e.rest_sec, note: '',
-        sets: cur.sets.map((s, i) => newSet({ type: s.type, weight_lb: prev[i]?.weight_lb ?? null, rep_min: s.rep_min, rep_max: s.rep_max })),
+        exercise_id: e.id, rest_sec: e.rest_sec, note: '', why: est != null ? estimateNote(est) : '',
+        sets: cur.sets.map((s, i) => newSet({ type: s.type, weight_lb: prev[i]?.weight_lb ?? prev.at(-1)?.weight_lb ?? est, rep_min: s.rep_min, rep_max: s.rep_max })),
       };
       return x;
     });
@@ -215,8 +217,9 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     setPicking(false);
     update((x) => {
       const prev = previousSets(e.id, history);
-      const sets = prev.length ? prev.map((p) => newSet({ type: p.type, weight_lb: p.weight_lb, reps: p.reps })) : [newSet()];
-      x.exercises.push({ exercise_id: e.id, rest_sec: e.rest_sec, note: '', sets });
+      const est = prev.length ? null : startEstimator([...exMap.values()], history)(e.id);
+      const sets = prev.length ? prev.map((p) => newSet({ type: p.type, weight_lb: p.weight_lb, reps: p.reps })) : [newSet({ weight_lb: est })];
+      x.exercises.push({ exercise_id: e.id, rest_sec: e.rest_sec, note: '', sets, ...(est != null ? { why: estimateNote(est) } : {}) });
       return x;
     });
   }
@@ -288,7 +291,11 @@ ${line}` : line;
       </header>
       <div class="overlay-body">
         <div class="stat-row live">
-          <div><span>Duration</span><strong class="dur">{formatDuration(totals.durationSec)}</strong></div>
+          <button class="stat-edit" aria-label="Change workout length" onClick={() => {
+            // Forgot to start (or finish) on time: set how long it's been; the start time moves back.
+            const m = askMinutes(totals.durationSec, 'How long have you been working out? (minutes)');
+            if (m != null) update((x) => ({ ...x, start_time: new Date(Date.now() - m * 60_000).toISOString() }));
+          }}><span>Duration</span><strong class="dur">{formatDuration(totals.durationSec)}</strong></button>
           <div><span>Volume</span><strong>{fmt(totals.volume)} lb</strong></div>
           <div><span>Sets</span><strong>{totals.sets}</strong></div>
         </div>

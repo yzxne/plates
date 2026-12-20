@@ -95,7 +95,8 @@ describe('Shortcut endpoints', () => {
     expect(a.body).toMatchObject({ added: true, message: 'Logged 7 h 12 m of sleep (23:40–07:02).' });
     const b = await as(key, 'POST', '/shortcut/sleep', { asleep: '6.5', date: '2026-11-14' }); // re-run replaces
     expect(b.body.message).toBe('Logged 6 h 30 m of sleep (no bed/wake times were sent).');
-    expect((await as(key, 'POST', '/shortcut/sleep', { asleep: '' })).body).toMatchObject({ ok: true, added: false });
+    expect((await as(key, 'POST', '/shortcut/sleep', { asleep: '', bed: [''], wake: '' })).body).toMatchObject({ ok: true, added: false, message: expect.stringContaining('No sleep in Apple Health yet') });
+    expect((await as(key, 'POST', '/shortcut/sleep', { asleep: 'x' })).body.message).toContain('Plates received: asleep="x"');
     expect((await as(key, 'POST', '/shortcut/sleep', { minutes: 5 })).status).toBe(400);
     // iOS date text (narrow no-break space before PM) and an unreadable value
     const c = await as(key, 'POST', '/shortcut/sleep', { asleep: 7.5, bed: 'Nov 16, 2026 at 11:40 PM', wake: 'soon', date: '2026-11-17' });

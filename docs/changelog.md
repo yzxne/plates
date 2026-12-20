@@ -2,6 +2,13 @@
 
 Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development Brief.md`) and `Plates Brief Changes.md` describe the original plan; this note is what changed since. Newest first. Schema changes need a Worker deploy (`cd backend; npx wrangler deploy`) before the app uses them.
 
+## 2026-12-20 — Fix list: start weights, workout length, muscle bars, Shortcuts sleep, USDA search
+- **Starting weights:** an exercise with no history (and no weight in the routine) gets an estimate instead of a blank. The estimate is a typical 8–12-rep weight as a fraction of your bodyweight, scaled by how strong you are on the lifts you've logged (`shared/startWeight.ts`). It's labeled "≈ estimated starting weight". Routine sets beyond what you did last time copy the set before them instead of staying blank. Adding or swapping an exercise mid-workout uses the same estimate.
+- **Workout length:** tap **Duration** while working out to say how long it's been (the start time moves), or on a past workout to change its length.
+- **Sets per muscle:** bars get brighter with more sets and glow at 8+ (one workout; the weekly view keeps its under/ok/over colors).
+- **Sleep Shortcut:** when Health has no sleep yet, the reply says so plainly instead of echoing empty fields. `docs/shortcuts.md` now recommends a time-of-day trigger (the Watch takes a while to sync after waking).
+- **USDA search:** USDA's JSON search started answering 400 to every query; Plates now falls back to the URL form, then to an unfiltered search. **Needs a Worker deploy.**
+
 ## 2026-12-08 — Invited testers (multi-user)
 - A few invited testers can use the same deployment, each with their own name, passcode, time zone and Google Sheet in their own Drive. Setup and commands: `docs/testers.md`.
 - The owner's login and stored data are unchanged. Testers' data lives under `u:<id>:` in KV; crons, Shortcuts keys, notifications, the rest timer and backups are per user.

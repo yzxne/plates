@@ -18,7 +18,7 @@ import { safeStore } from '../storage';
 import { showToast } from '../toast';
 import { SkeletonScreen } from '../components/Skeleton';
 import {
-  deleteRoutine, deleteWorkout, forRecords, loadExercises, loadHistory, loadRoutines, saveRoutine, seedStarterExercises,
+  askMinutes, deleteRoutine, deleteWorkout, forRecords, loadExercises, loadHistory, loadRoutines, saveRoutine, seedStarterExercises, setWorkoutDuration,
 } from '../trainData';
 
 type View =
@@ -407,10 +407,16 @@ function History({ history, onBack, onOpen }: { history: Workout[]; onBack: () =
   );
 }
 
-function WorkoutDetail({ workout, exMap, history, onBack, onDeleted }: {
+function WorkoutDetail({ workout: initial, exMap, history, onBack, onDeleted }: {
   workout: Workout; exMap: Map<string, Exercise>; history: Workout[]; onBack: () => void; onDeleted: () => void;
 }) {
+  const [workout, setWorkout] = useState(initial);
   const t = workoutTotals(workout);
+  async function editDuration() {
+    const m = askMinutes(t.durationSec);
+    if (m == null) return;
+    try { setWorkout(await setWorkoutDuration(workout, m)); showToast('Workout length updated', 'ok'); } catch (err) { showToast(errorMessage(err), 'error'); }
+  }
   async function remove() {
     if (!confirm('Delete this workout from your history?')) return;
     try { await deleteWorkout(workout); onDeleted(); } catch (err) { showToast(errorMessage(err), 'error'); }
@@ -421,7 +427,7 @@ function WorkoutDetail({ workout, exMap, history, onBack, onDeleted }: {
       <Back title={workout.name} onBack={onBack} />
       <p class="muted">{workout.date} · {new Date(workout.start_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</p>
       <div class="stat-row">
-        <div><strong>{formatDuration(t.durationSec)}</strong><span>Duration</span></div>
+        <button class="stat-edit" onClick={editDuration} aria-label="Change workout length"><strong>{formatDuration(t.durationSec)}</strong><span>Duration · edit</span></button>
         <div><strong>{fmt(t.volume)}</strong><span>Volume lb</span></div>
         <div><strong>{t.sets}</strong><span>Sets</span></div>
       </div>

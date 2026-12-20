@@ -1,7 +1,9 @@
 // The workout in progress lives on the phone (saved on every change) until you tap Finish.
 // Closing Safari or the app mid-workout loses nothing.
 import { chicagoDate } from '../../shared/schema';
-import { suggestSets, type LoggedSet, type Routine, type Workout } from '../../shared/training';
+import { fillBlankWeights } from '../../shared/startWeight';
+import { suggestSets, weightStep, type LoggedSet, type Routine, type Workout } from '../../shared/training';
+import { estimateNote } from './startEstimate';
 import { safeStore } from './storage';
 import { uuid } from './foodData';
 
@@ -46,6 +48,7 @@ export function startWorkout(
   routine?: Routine,
   restFor: (exerciseId: string) => number = () => 90,
   recentFor: (exerciseId: string) => LoggedSet[][] = () => [],
+  estimateFor: (exerciseId: string) => number | null = () => null,
 ): ActiveState {
   const workout: Workout = {
     id: uuid(),
@@ -62,11 +65,20 @@ export function startWorkout(
         const planned = it.sets.length ? it.sets : [{ type: 'N' as const, weight_lb: null, rep_min: null, rep_max: null }];
         // Recent best (not just last time) → +5 lb once every working set hits the top of the range. See suggestSets().
         const sug = suggestSets(planned, recentFor(it.exercise_id));
+        // Extra sets beyond last time copy a neighbour; an exercise with no weight at all gets an estimate.
+        let weights = fillBlankWeights(planned, sug.weights);
+        let why = sug.why;
+        const est = weights.every((w) => w == null) ? estimateFor(it.exercise_id) : null;
+        if (est != null) {
+          const warm = Math.max(weightStep(est), Math.round((est * 0.6) / weightStep(est)) * weightStep(est));
+          weights = planned.map((p) => (p.type === 'W' ? warm : est));
+          why = estimateNote(est);
+        }
         return {
           note: it.notes,
-          why: sug.why,
+          why,
           sets: planned.map((p, i) => newSet({
-            type: p.type, weight_lb: sug.weights[i] ?? null, rep_min: p.rep_min, rep_max: p.rep_max,
+            type: p.type, weight_lb: weights[i] ?? null, rep_min: p.rep_min, rep_max: p.rep_max,
             reps: sug.reps[i] ?? null,
             suggested: sug.increased && p.type !== 'W',
           })),

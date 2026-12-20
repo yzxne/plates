@@ -90,6 +90,24 @@ export async function saveWorkout(w: Workout): Promise<boolean> {
   return a && b;
 }
 
+/** Changes a finished workout's length (keeps the start time, moves the end). */
+export async function setWorkoutDuration(w: Workout, minutes: number): Promise<Workout> {
+  const end_time = new Date(Date.parse(w.start_time) + Math.round(minutes * 60) * 1000).toISOString();
+  const next = { ...w, end_time };
+  await write('/sheet/update', { tab: 'Workouts', rows: [{ id: w.id, end_time, duration_sec: Math.round(minutes * 60) }] }, `Workout length: ${w.name}`);
+  historyCache = (historyCache ?? []).map((x) => (x.id === w.id ? next : x));
+  return next;
+}
+
+/** Asks for a workout length in minutes. null = cancelled or not a sensible number (1–600). */
+export function askMinutes(currentSec: number, label = 'Workout length in minutes'): number | null {
+  const v = prompt(label, String(Math.round(currentSec / 60)));
+  if (v == null) return null;
+  const m = Number(v.replace(',', '.'));
+  if (!(m >= 1 && m <= 600)) { alert('Enter minutes between 1 and 600.'); return null; }
+  return m;
+}
+
 export async function deleteWorkout(w: Workout): Promise<void> {
   const ts = now();
   await write('/sheet/update', { tab: 'Workouts', rows: [{ id: w.id, deleted_at: ts }] }, `Delete workout: ${w.name}`);

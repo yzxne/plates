@@ -141,6 +141,14 @@ export function sleepMinutes(body: { hours?: unknown; minutes?: unknown; seconds
 export async function shortcutSleep(sheets: Sheets, body: Record<string, unknown>, now = new Date(), tz = DEFAULT_TIMEZONE) {
   const raw = sleepMinutes(body);
   if (raw == null) {
+    // Nothing at all: Find Health Samples matched no sleep. Usually the Watch hasn't synced last night yet.
+    const empty = ['asleep', 'bed', 'wake', 'hours', 'minutes', 'seconds'].every((k) => {
+      const v = body[k];
+      return v == null || (Array.isArray(v) ? v.every((x) => String(x ?? '').trim() === '') : String(v).trim() === '');
+    });
+    if (empty) {
+      return { ok: true, added: false, message: 'No sleep in Apple Health yet — nothing logged. The Watch can take 10–30 minutes after you wake to sync it; run the Shortcut again later.' };
+    }
     // Echo what arrived so a broken Shortcut variable is easy to spot.
     const got = Object.entries(body).filter(([k]) => k !== 'date').map(([k, v]) => `${k}=${JSON.stringify(v).slice(0, 40)}`).join(', ') || 'nothing';
     return { ok: true, added: false, message: `No sleep from Health last night — nothing logged. Plates received: ${got}.` };

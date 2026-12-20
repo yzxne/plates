@@ -84,27 +84,43 @@ export function mapUsda(f: UsdaFood): Food | null {
 
 /**
  * USDA search. "everyday" = the survey list of foods as people eat them (FNDDS: plain names, real portions),
- * ranked so plain matches come first; "brands" = branded products. Uses the JSON (POST) form of the search:
- * the URL form returns 400 for some FNDDS queries (verified 2026-11-12).
+ * ranked so plain matches come first; "brands" = branded products.
+ * USDA's two forms of the search break at different times: the URL (GET) form returned 400 for some FNDDS
+ * queries (2026-11-12), and the JSON (POST) form returned 400 for every query (2026-12-20). So: POST first,
+ * then GET with the data type, then GET without it (filtered here). Only a 400 moves on to the next form.
  */
 export async function searchUsda(query: string, apiKey: string | undefined, kind: 'everyday' | 'brands' = 'everyday'): Promise<Food[]> {
-  const u = new URL(USDA_SEARCH);
-  u.searchParams.set('api_key', apiKey || 'DEMO_KEY');
-  const res = await fetch(u.toString(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, dataType: kind === 'brands' ? ['Branded'] : ['Survey (FNDDS)'], pageSize: kind === 'brands' ? 25 : 50 }),
-  });
-  if (res.status === 429) throw new HttpError(429, 'usda_rate_limited', 'USDA search limit reached. Try again later.');
-  if (res.status === 403) throw new HttpError(502, 'usda_key', 'USDA rejected the API key. Check USDA_API_KEY.');
-  if (!res.ok) throw new HttpError(502, 'usda_error', `USDA search failed (${res.status})`);
-  const data = (await res.json()) as { foods?: UsdaFood[] };
+  const dataType = kind === 'brands' ? 'Branded' : 'Survey (FNDDS)';
+  const pageSize = kind === 'brands' ? 25 : 50;
+  const url = (params: Record<string, string> = {}) => {
+    const u = new URL(USDA_SEARCH);
+    u.searchParams.set('api_key', apiKey || 'DEMO_KEY');
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    return u.toString();
+  };
+  const attempts: (() => Promise<Response>)[] = [
+    () => fetch(url(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, dataType: [dataType], pageSize }) }),
+    () => fetch(url({ query, dataType, pageSize: String(pageSize) })),
+    () => fetch(url({ query, pageSize: '200' })),
+  ];
+  let res: Response | null = null;
+  let filter = false;
+  for (const [i, attempt] of attempts.entries()) {
+    res = await attempt();
+    filter = i === 2;
+    if (res.status !== 400) break;
+  }
+  if (res!.status === 429) throw new HttpError(429, 'usda_rate_limited', 'USDA search limit reached. Try again later.');
+  if (res!.status === 403) throw new HttpError(502, 'usda_key', 'USDA rejected the API key. Check USDA_API_KEY.');
+  if (!res!.ok) throw new HttpError(502, 'usda_error', `USDA search failed (${res!.status})`);
+  const data = (await res!.json()) as { foods?: UsdaFood[] };
   const out: Food[] = [];
   for (const f of data.foods ?? []) {
+    if (filter && f.dataType !== dataType) continue;
     const m = mapUsda(f);
     if (m) out.push(m);
   }
-  return kind === 'brands' ? out : rankUsda(out, query).slice(0, 25);
+  return kind === 'brands' ? out.slice(0, pageSize) : rankUsda(out, query).slice(0, 25);
 }
 
 /** Forms USDA might store a barcode in (it only matches the exact digits). */

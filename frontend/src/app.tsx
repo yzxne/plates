@@ -20,7 +20,9 @@ import { getSettings, loadSettings, mealNow } from './settingsStore';
 import { swipeHandlers } from './swipeTabs';
 import { ensureCheckIn } from './coachData';
 import { showToast } from './toast';
+import { startEstimator } from './startEstimate';
 import { cachedHistory, exerciseMap, loadExercises, loadHistory, loadRoutines } from './trainData';
+import { loadWeights } from './weightData';
 
 const GOOGLE_ERRORS: Record<string, string> = {
   denied: 'Google sign-in was cancelled.',
@@ -142,7 +144,9 @@ export function App() {
     if (!getActive()) {
       let history: Workout[] = cachedHistory();
       try { await loadExercises(); history = await loadHistory(); } catch { /* start anyway */ }
-      startWorkout(routine, (id) => exerciseMap().get(id)?.rest_sec ?? 90, (id) => recentSessions(id, history));
+      try { await loadWeights(); } catch { /* estimates fall back to a default bodyweight */ }
+      startWorkout(routine, (id) => exerciseMap().get(id)?.rest_sec ?? 90, (id) => recentSessions(id, history),
+        startEstimator([...exerciseMap().values()], history));
     }
     void openLogger();
   }

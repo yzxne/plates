@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPasscode } from '../src/crypto';
-import { mapOff, mapUsda, OFF_USER_AGENT } from '../src/food';
+import { mapOff, mapUsda, OFF_USER_AGENT, searchUsda } from '../src/food';
 import { _resetGoogleCache } from '../src/google';
 import { _resetSchemaCheck, handle } from '../src/index';
 import { _resetRateLimit } from '../src/lockout';
@@ -214,5 +214,38 @@ describe('Open Food Facts v3.6 nutrition format', () => {
       } } },
     })!;
     expect(f.per100).toEqual({ kcal: 539, protein_g: 6.3, carbs_g: 57.5, fat_g: 30.9, fiber_g: null, sugar_g: 56.3, sodium_mg: 41 });
+  });
+});
+
+describe('USDA search falls back when a form of the API returns 400', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const egg = (dataType: string) => ({ fdcId: 1, description: 'Egg, whole, boiled', dataType, foodNutrients: [{ nutrientId: 1008, value: 155 }, { nutrientId: 1003, value: 12.6 }] });
+
+  it('tries GET with the data type after POST fails', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${new URL(url).searchParams.get('dataType') ?? '-'}`);
+      if (init?.method === 'POST') return new Response('{"error":"Bad Request"}', { status: 400 });
+      return Response.json({ foods: [egg('Survey (FNDDS)')] });
+    });
+    const foods = await searchUsda('egg', 'k');
+    expect(calls).toEqual(['POST -', 'GET Survey (FNDDS)']);
+    expect(foods[0]).toMatchObject({ name: 'Egg, whole, boiled', per100: { kcal: 155 } });
+  });
+
+  it('then GET without the data type, keeping only that type', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' || new URL(url).searchParams.get('dataType')) return new Response('{}', { status: 400 });
+      return Response.json({ foods: [{ ...egg('Branded'), fdcId: 2 }, egg('Survey (FNDDS)')] });
+    });
+    const foods = await searchUsda('egg', 'k');
+    expect(foods.map((f) => f.source_id)).toEqual(['1']);
+  });
+
+  it('reports a rate limit without trying other forms', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', async () => { n++; return new Response('{}', { status: 429 }); });
+    await expect(searchUsda('egg', 'k')).rejects.toThrow(/limit/);
+    expect(n).toBe(1);
   });
 });
