@@ -239,7 +239,10 @@ function Home({ state, setState, date, meal, go, onQuickLog, onOpen, onLogged }:
       setState((s) => (source === 'usda' ? { ...s, usda: r.foods, brands: null, off: null, tab: undefined }
         : source === 'usda_brands' ? { ...s, brands: r.foods } : { ...s, off: r.foods }));
     } catch (err) {
-      setError(errorMessage(err));
+      // USDA outages (e.g. 400 for every search on 2026-12-20): still show FatSecret's results in Best matches.
+      const usdaDown = source === 'usda' && err instanceof ApiError && (err.code === 'usda_error' || err.code === 'usda_rate_limited');
+      if (usdaDown) setState((s) => ({ ...s, usda: [], brands: null, off: null, tab: undefined }));
+      setError(usdaDown ? `${errorMessage(err)} Showing other sources; try Open Food Facts too.` : errorMessage(err));
     } finally {
       setBusy('');
     }
