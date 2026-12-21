@@ -107,6 +107,11 @@ export async function searchUsda(q: string, brands = false): Promise<Food[]> {
   return (await api<{ foods: Food[] }>('GET', `/food/search?source=${brands ? 'usda_brands' : 'usda'}&q=${encodeURIComponent(q)}`)).foods;
 }
 
+/** FatSecret search (generic, restaurant and brand foods). Empty when it isn't set up or fails. */
+export async function searchFatSecret(q: string): Promise<Food[]> {
+  return (await api<{ foods: Food[] }>('GET', `/food/search?source=fatsecret&q=${encodeURIComponent(q)}`).catch(() => ({ foods: [] as Food[] }))).foods;
+}
+
 /**
  * Does a database food's calorie density fit what the AI expects for this item? Catches wrong matches such as
  * "bacon, cooked" landing on a 120 kcal/100 g food (real cooked bacon is ~540). Unknown on either side = fits.
@@ -126,10 +131,14 @@ export function plausibleMatch(food: Food, expectedKcal100: number | null | unde
 export async function matchFood(name: string, place = '', expectedKcal100?: number | null): Promise<Food | null> {
   const saved = matchSaved(name, await loadFoods().catch(() => cachedFoods()), place);
   if (saved && plausibleMatch(saved, expectedKcal100)) return saved;
+  const pick = (foods: Food[]) => {
+    const fits = foods.filter((f) => plausibleMatch(f, expectedKcal100));
+    const ranked = [...fits].sort((a, b) => (Number(!!a.brand) - Number(!!b.brand)) || (nameScore(name, b.name) - nameScore(name, a.name)));
+    return ranked[0] ?? (expectedKcal100 ? null : foods[0] ?? null);
+  };
+  // USDA first; FatSecret when USDA has nothing that fits or is down (USDA search returned 400s on 2026-12-20).
   const usda = await searchUsda(name).catch(() => [] as Food[]);
-  const fits = usda.filter((f) => plausibleMatch(f, expectedKcal100));
-  const ranked = [...fits].sort((a, b) => (Number(!!a.brand) - Number(!!b.brand)) || (nameScore(name, b.name) - nameScore(name, a.name)));
-  return ranked[0] ?? (expectedKcal100 ? null : usda[0] ?? null);
+  return pick(usda) ?? pick(await searchFatSecret(name));
 }
 
 /** Chain-menu lookup before using AI for restaurants: saved foods and USDA branded items mentioning the place. */
@@ -137,8 +146,11 @@ export async function chainLookup(place: string, description: string): Promise<F
   const placeWords = place.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const mentionsPlace = (f: Food) => placeWords.some((w) => `${f.brand} ${f.name}`.toLowerCase().includes(w.replace(/'s$/, '')));
   const saved = (await loadFoods().catch(() => cachedFoods())).filter((f) => mentionsPlace(f) && nameScore(f.name, description) >= 0.5);
-  const usda = await searchUsda(`${place} ${description}`, true).catch(() => [] as Food[]);
-  return [...saved, ...usda.filter((f) => f.brand && mentionsPlace(f))].slice(0, 12);
+  const [usda, fs] = await Promise.all([
+    searchUsda(`${place} ${description}`, true).catch(() => [] as Food[]),
+    searchFatSecret(`${place} ${description}`),
+  ]);
+  return [...saved, ...[...usda, ...fs].filter((f) => f.brand && mentionsPlace(f))].slice(0, 12);
 }
 
 // ---------- Logging ----------

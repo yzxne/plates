@@ -8,6 +8,7 @@ import { cleanContext, estimate } from './ai';
 import { b64urlEncode, randomBytes, timingSafeEqual } from './crypto';
 import type { Env } from './env';
 import { searchUsda } from './food';
+import { searchFatSecret } from './fatsecret';
 import { HttpError } from './http';
 import { applyFilters, type Sheets } from './sheets';
 import { kvPrefix, OWNER, rawKv, uidOf } from './users';
@@ -228,8 +229,10 @@ export async function shortcutLog(env: Env, sheets: Sheets, body: { text?: unkno
   for (const item of est.items) {
     let food = matchSaved(item.name, foods);
     if (!food) {
-      const usda = await searchUsda(item.name, env.USDA_API_KEY).catch(() => [] as Food[]);
-      const hit = usda.find((f) => !f.brand) ?? usda[0];
+      // USDA first; FatSecret when USDA has nothing or is down (its search returned 400s on 2026-12-20).
+      let found = await searchUsda(item.name, env.USDA_API_KEY).catch(() => [] as Food[]);
+      if (!found.length) found = await searchFatSecret(env, item.name).catch(() => [] as Food[]);
+      const hit = found.find((f) => !f.brand) ?? found[0];
       if (hit) {
         food = foods.find((f) => f.source === hit.source && f.source_id === hit.source_id) ?? { ...hit, id: crypto.randomUUID() };
         if (!foods.includes(food)) { foods.push(food); newFoods.push(food); }

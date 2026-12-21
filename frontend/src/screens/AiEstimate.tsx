@@ -7,7 +7,7 @@ import { pastePrompt, validateAiResult, type AiItem, type EstimateContext, type 
 import { MEAL_LABELS, type Food, type LogEntry, type Meal } from '../../../shared/nutrition';
 import {
   chainLookup, estimateText, lastPlace, lastSource, loadPortions, logAiItem, matchFood, portionsFor, rememberChoice,
-  saveUsualPortion, scanMeal, searchUsda, usualFor, type UsualPortion,
+  saveUsualPortion, scanMeal, searchFatSecret, searchUsda, usualFor, type UsualPortion,
 } from '../aiData';
 import { ApiError, errorMessage } from '../api';
 import { IconChevron } from '../components/Icons';
@@ -475,7 +475,12 @@ function MatchPicker({ initial, onPick }: { initial: string; onPick: (f: Food) =
   async function run() {
     if (q.trim().length < 2) return;
     setBusy(true);
-    try { setResults(await searchUsda(q.trim())); } catch (err) { showToast(errorMessage(err), 'error'); } finally { setBusy(false); }
+    const query = q.trim();
+    try {
+      const [usda, fs] = await Promise.all([searchUsda(query).catch(() => null), searchFatSecret(query)]);
+      if (!usda && !fs.length) throw new Error('Food search failed (USDA is down and FatSecret found nothing).');
+      setResults([...(usda ?? []), ...fs]);
+    } catch (err) { showToast(errorMessage(err), 'error'); } finally { setBusy(false); }
   }
   useEffect(() => { void run(); }, []);
 
