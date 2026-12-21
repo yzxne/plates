@@ -5,6 +5,7 @@ import { loadSettings, saveSettings } from '../settingsStore';
 import { IconBack } from '../components/Icons';
 import { mergeSettingsBodies, queue } from '../queue';
 import { showToast } from '../toast';
+import { ensureCheckIn, TARGET_SETTINGS } from '../coachData';
 
 type Values = Record<string, string>;
 
@@ -72,7 +73,13 @@ export function Settings({ onBack }: { onBack: () => void }) {
       setValues(res.settings);
       const p = queue.find(SETTINGS_KEY);
       if (p) queue.discard(p.id);
-      showToast('Saved to your Google Sheet', 'ok');
+      // Daily targets come from the weekly check-in: re-run it now so a goal/profile change shows up today.
+      if (Object.keys(v.clean).some((k) => TARGET_SETTINGS.includes(k)) && res.settings.setup_complete === 'true') {
+        const r = await ensureCheckIn(true, true).catch(() => null);
+        showToast(r?.ran ? `Saved. New targets: avg ${r.avg} kcal/day` : 'Saved to your Google Sheet', 'ok');
+      } else {
+        showToast('Saved to your Google Sheet', 'ok');
+      }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'invalid_settings') {
         setFieldErrors((err.data.fields as Record<string, string>) ?? {});

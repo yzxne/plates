@@ -99,7 +99,15 @@ export type CheckInOutcome = { ran: true; date: string; avg: number; reason: str
  * Runs the weekly check-in if one is due: on the chosen weekday (or later that week if the app wasn't opened),
  * and once right away when there's none yet. Saves to CheckIns. `force` re-runs it for today.
  */
-export async function ensureCheckIn(force = false): Promise<CheckInOutcome> {
+/** Settings that change daily targets: saving any of them re-runs today's check-in (see Settings). */
+export const TARGET_SETTINGS = [
+  'sex', 'birth_date', 'height_in', 'activity_multiplier', 'goal_type', 'goal_rate_lb_per_week', 'protein_g_per_lb',
+  'fat_min_g', 'fat_pct', 'training_days', 'training_day_shift_pct', 'min_calories', 'max_target_change',
+  'energy_per_lb', 'trend_alpha', 'expenditure_window_days',
+];
+
+/** `settingsChanged`: a goal/profile change you made on purpose, so the week-to-week change cap doesn't apply. */
+export async function ensureCheckIn(force = false, settingsChanged = false): Promise<CheckInOutcome> {
   const s = getSettings();
   if (s.setup_complete !== 'true') return { ran: false, why: 'Setup not finished' };
   const data = await loadCoach(true);
@@ -115,7 +123,7 @@ export async function ensureCheckIn(force = false): Promise<CheckInOutcome> {
     intake: data.intake.filter((d) => d.date < date), // the check-in day itself isn't finished yet
     initial: initialExpenditure(s, data.trend.filter((p) => p.date <= date).at(-1)?.trend ?? null, date),
     previousExpenditure: latest && latest.date < date ? latest.expenditure : data.checkins.filter((c) => c.date < date).at(-1)?.expenditure ?? null,
-    previousAvg: data.checkins.filter((c) => c.date < date).at(-1)?.avg ?? null,
+    previousAvg: settingsChanged ? null : data.checkins.filter((c) => c.date < date).at(-1)?.avg ?? null,
   });
   if (!r) {
     return { ran: false, why: data.weights.length ? 'Add sex, birth date and height in Settings to get targets.' : 'Log a weigh-in to get your first targets.' };
