@@ -5,7 +5,9 @@ import { loadSettings, saveSettings } from '../settingsStore';
 import { IconBack } from '../components/Icons';
 import { mergeSettingsBodies, queue } from '../queue';
 import { showToast } from '../toast';
-import { ensureCheckIn, TARGET_SETTINGS } from '../coachData';
+import { ensureCheckIn, loadCoach, TARGET_SETTINGS, targetsForDate } from '../coachData';
+import { today } from '../dates';
+import { targetChangeText } from '../../../shared/coaching';
 
 type Values = Record<string, string>;
 
@@ -75,8 +77,15 @@ export function Settings({ onBack }: { onBack: () => void }) {
       if (p) queue.discard(p.id);
       // Daily targets come from the weekly check-in: re-run it now so a goal/profile change shows up today.
       if (Object.keys(v.clean).some((k) => TARGET_SETTINGS.includes(k)) && res.settings.setup_complete === 'true') {
-        const r = await ensureCheckIn(true, true).catch(() => null);
-        showToast(r?.ran ? `Saved. New targets: avg ${r.avg} kcal/day` : 'Saved to your Google Sheet', 'ok');
+        await loadCoach().catch(() => null); // so "before" is known even if Today hasn't loaded yet
+        const before = targetsForDate(today());
+        try {
+          const r = await ensureCheckIn(true, true);
+          if (r.ran) showToast(targetChangeText(before, targetsForDate(today())), 'ok', 7000);
+          else showToast(`Saved, but targets didn't update: ${r.why}`, 'info', 7000);
+        } catch (err) {
+          showToast(`Saved, but targets didn't update: ${errorMessage(err)} Try Progress → Recalculate now.`, 'error', 8000);
+        }
       } else {
         showToast('Saved to your Google Sheet', 'ok');
       }

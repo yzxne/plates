@@ -260,6 +260,21 @@ export function nextCheckInDay(date: string, weekday: string): string {
 
 export interface StoredCheckIn { date: string; plan: WeekPlan; avg: number; expenditure: number; confidence: string; reason: string; trend: number }
 
+/** One line on what a settings change did to today's targets. Says so plainly when calories didn't move. */
+export function targetChangeText(before: DayTarget | null, after: DayTarget | null): string {
+  if (!after) return 'Saved';
+  const n = (x: number) => x.toLocaleString('en-US');
+  const step = (label: string, a: number | undefined, b: number, unit: string) =>
+    (a === undefined || a === b ? null : `${label} ${n(a)} → ${n(b)}${unit}`);
+  const macros = [
+    step('protein', before?.protein_g, after.protein_g, ' g'), step('fat', before?.fat_g, after.fat_g, ' g'),
+    step('carbs', before?.carbs_g, after.carbs_g, ' g'),
+  ].filter(Boolean);
+  if (!before) return `Saved. Today: ${n(after.kcal)} kcal`;
+  if (before.kcal !== after.kcal) return `Saved. Today: ${n(before.kcal)} → ${n(after.kcal)} kcal${macros.length ? ` · ${macros[0]}` : ''}`;
+  return macros.length ? `Saved. Calories stay ${n(after.kcal)} · ${macros.join(' · ')}` : `Saved. Today's targets didn't change (${n(after.kcal)} kcal)`;
+}
+
 /** Targets for a date: the most recent check-in on or before it. */
 export function targetsFor(date: string, checkins: StoredCheckIn[]): DayTarget | null {
   const ci = checkins.filter((c) => c.date <= date).sort((a, b) => b.date.localeCompare(a.date))[0];

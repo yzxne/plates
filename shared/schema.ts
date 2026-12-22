@@ -123,14 +123,15 @@ export const SETTINGS_FIELDS: SettingField[] = [
   { key: 'height_in', label: 'Height', type: 'number', unit: 'in', min: 36, max: 96, step: 0.5, default: '',
     help: 'Inches: feet × 12 + inches. 5 ft 10 in = 70 in.' },
   // [Assumption] Common activity multipliers; source documented in docs/algorithm.md (Phase 5).
-  { key: 'activity_multiplier', label: 'Activity level', type: 'select', default: '1.375', options: [
+  { key: 'activity_multiplier', label: 'Activity level', type: 'select', default: '1.375',
+    help: 'Only sets your first estimate. After your first check-in, calories come from your logged food and weight instead.', options: [
     { value: '1.2', label: 'Sedentary (×1.2)' },
     { value: '1.375', label: 'Lightly active (×1.375)' },
     { value: '1.55', label: 'Moderately active (×1.55)' },
     { value: '1.725', label: 'Very active (×1.725)' },
     { value: '1.9', label: 'Extremely active (×1.9)' },
   ] },
-  { key: 'goal_type', label: 'Goal', type: 'select', default: 'maintain', help: 'You can change this any time; the next check-in adjusts.', options: [
+  { key: 'goal_type', label: 'Goal', type: 'select', default: 'maintain', help: 'You can change this any time; targets update when you save.', options: [
     { value: 'lose', label: 'Lose weight' },
     { value: 'maintain', label: 'Maintain' },
     { value: 'gain', label: 'Gain weight' },
@@ -146,7 +147,7 @@ export const SETTINGS_FIELDS: SettingField[] = [
       { value: '0.75', label: 'Fast', hint: 'Mostly useful for beginners or hard gainers; more fat gain.', when: { goal_type: 'gain' } },
     ] },
   { key: 'protein_g_per_lb', label: 'Protein target', type: 'number', unit: 'g per lb', min: 0.3, max: 1.5, step: 0.05, default: '0.8',
-    help: 'Per lb of body weight. Studies on people who lift find benefits up to about 0.7–1.0 g/lb (Morton et al., 2018).',
+    help: 'Changes protein and carbs, not total calories. Per lb of body weight. Studies on people who lift find benefits up to about 0.7–1.0 g/lb (Morton et al., 2018).',
     presets: [
       { value: '0.7', label: 'Standard', hint: 'Enough for most people who lift.' },
       { value: '0.8', label: 'Recommended', hint: 'A safe margin above the research plateau.' },

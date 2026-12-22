@@ -2,6 +2,12 @@
 
 Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development Brief.md`) and `Plates Brief Changes.md` describe the original plan; this note is what changed since. Newest first. Schema changes need a Worker deploy (`cd backend; npx wrangler deploy`) before the app uses them.
 
+## 2026-12-21 — Targets update when you save settings
+
+- Saving a goal or profile setting recalculates today's targets right away and shows before → after.
+- The message says so when calories don't change (protein only moves protein/carbs; activity level only sets the first estimate).
+- A failed recalculation now shows an error instead of just "Saved".
+
 ## 2026-12-20 — Fix list: start weights, workout length, muscle bars, Shortcuts sleep, USDA search
 - **Starting weights:** an exercise with no history (and no weight in the routine) gets an estimate instead of a blank. The estimate is a typical 8–12-rep weight as a fraction of your bodyweight, scaled by how strong you are on the lifts you've logged (`shared/startWeight.ts`). It's labeled "≈ estimated starting weight". Routine sets beyond what you did last time copy the set before them instead of staying blank. Adding or swapping an exercise mid-workout uses the same estimate.
 - **Workout length:** tap **Duration** while working out to say how long it's been (the start time moves), or on a past workout to change its length.

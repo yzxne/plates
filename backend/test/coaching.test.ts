@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays, ageOn, DEFAULT_CONSTANTS, expenditureOn, goalDelta, lastCheckInDay, macrosFor, mifflinStJeor, nextCheckInDay,
-  planWeek, runCheckIn, targetsFor, trendSeries, weekdayOf, type DayIntake, type WeightPoint,
+  planWeek, runCheckIn, targetChangeText, targetsFor, trendSeries, weekdayOf, type DayIntake, type WeightPoint,
 } from '../../shared/coaching';
 
 // Deterministic pseudo-random noise for synthetic data.
@@ -152,5 +152,17 @@ describe('check-in calendar', () => {
     expect(targetsFor('2026-11-05', cis)!.kcal).toBe(2000);
     expect(targetsFor('2026-11-11', cis)!.kcal).toBe(2100);
     expect(targetsFor('2026-10-01', cis)).toBeNull();
+  });
+});
+
+describe('targetChangeText', () => {
+  const t = { kcal: 2510, protein_g: 135, fat_g: 70, carbs_g: 335, training: true };
+  it('shows calories before and after', () => {
+    expect(targetChangeText(t, { ...t, kcal: 2440, carbs_g: 318 })).toBe('Saved. Today: 2,510 → 2,440 kcal · carbs 335 → 318 g');
+  });
+  it('says calories stay when only macros move, and when nothing moves', () => {
+    expect(targetChangeText(t, { ...t, protein_g: 180, carbs_g: 290 })).toBe('Saved. Calories stay 2,510 · protein 135 → 180 g · carbs 335 → 290 g');
+    expect(targetChangeText(t, { ...t })).toBe("Saved. Today's targets didn't change (2,510 kcal)");
+    expect(targetChangeText(null, t)).toBe('Saved. Today: 2,510 kcal');
   });
 });

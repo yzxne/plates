@@ -133,8 +133,10 @@ export async function ensureCheckIn(force = false, settingsChanged = false): Pro
     date: r.date, trend_weight_lb: r.trend_weight_lb, expenditure_kcal: r.expenditure_kcal, confidence: r.confidence,
     weekly_budget_kcal: r.weekly_budget_kcal, day_targets_json: JSON.stringify(r.plan), reason: r.reason,
   };
-  if (existing) await write('/sheet/upsert', { tab: 'CheckIns', key: 'date', rows: [row] }, `Check-in ${date}`);
-  else await write('/sheet/append', { tab: 'CheckIns', rows: [{ id: uuid(), ...row }] }, `Check-in ${date}`);
+  const sent = existing
+    ? await write('/sheet/upsert', { tab: 'CheckIns', key: 'date', rows: [row] }, `Check-in ${date}`)
+    : await write('/sheet/append', { tab: 'CheckIns', rows: [{ id: uuid(), ...row }] }, `Check-in ${date}`);
+  if (!sent) return { ran: false, why: "couldn't reach the Sheet. It will retry." };
   await loadCoach(true);
   return { ran: true, date, avg: r.avg_target_kcal, reason: r.reason };
 }
