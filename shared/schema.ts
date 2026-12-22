@@ -124,7 +124,7 @@ export const SETTINGS_FIELDS: SettingField[] = [
     help: 'Inches: feet × 12 + inches. 5 ft 10 in = 70 in.' },
   // [Assumption] Common activity multipliers; source documented in docs/algorithm.md (Phase 5).
   { key: 'activity_multiplier', label: 'Activity level', type: 'select', default: '1.375',
-    help: 'Only sets your first estimate. After your first check-in, calories come from your logged food and weight instead.', options: [
+    help: 'Changing this moves your calories right away. Over the next 3 weeks your logged food and weight take over.', options: [
     { value: '1.2', label: 'Sedentary (×1.2)' },
     { value: '1.375', label: 'Lightly active (×1.375)' },
     { value: '1.55', label: 'Moderately active (×1.55)' },
@@ -219,6 +219,8 @@ export const SETTINGS_FIELDS: SettingField[] = [
     options: [{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }] },
   { key: 'setup_complete', label: 'Setup done', type: 'hidden', default: '' },
   // Last date that has entries in the FoodArchive tab (set by imports). Days on or before it also read FoodArchive.
+  // Set by the app when activity level changes: "YYYY-MM-DD|multiplier your data was logged at" (see activityScale).
+  { key: 'activity_change', label: 'Activity change', type: 'hidden', default: '' },
   { key: 'archive_through', label: 'Food archive through', type: 'hidden', default: '' },
   { key: 'units', label: 'Units', type: 'readonly', default: 'lb' },
   { key: 'timezone', label: 'Time zone', type: 'readonly', default: 'America/Chicago' },

@@ -5,7 +5,8 @@ Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development
 ## 2026-12-21 — Targets update when you save settings
 
 - Saving a goal or profile setting recalculates today's targets right away and shows before → after.
-- The message says so when calories don't change (protein only moves protein/carbs; activity level only sets the first estimate).
+- The message says so when calories don't change (protein only moves protein/carbs).
+- Activity level now counts: a change scales your expenditure by new ÷ old right away, fading over the look-back window (21 days) as new data takes over.
 - A failed recalculation now shows an error instead of just "Saved".
 
 ## 2026-12-20 — Fix list: start weights, workout length, muscle bars, Shortcuts sleep, USDA search

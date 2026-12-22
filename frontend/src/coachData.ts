@@ -1,6 +1,6 @@
 // Coaching data: weigh-ins, daily intake, check-ins; runs the weekly check-in automatically.
 import {
-  addDays, constantsFrom, expenditureOn, initialExpenditure, lastCheckInDay, runCheckIn, targetsFor, trendSeries,
+  activityScale, addDays, constantsFrom, expenditureOn, initialExpenditure, lastCheckInDay, runCheckIn, targetsFor, trendSeries,
   type DayIntake, type DayTarget, type ExpenditurePoint, type StoredCheckIn, type TrendPoint, type WeightPoint,
 } from '../../shared/coaching';
 import { splitWeightOutliers } from '../../shared/coachSummary';
@@ -80,14 +80,15 @@ export function targetsForDate(date: string): DayTarget | null {
 /** Expenditure for each day in [from, today] (blended estimate). */
 export function expenditureSeries(from: string): ExpenditurePoint[] {
   if (!cache) return [];
-  const c = constantsFrom(getSettings());
+  const s = getSettings();
+  const c = constantsFrom(s);
   const out: ExpenditurePoint[] = [];
   const firstData = cache.trend[0]?.date;
   if (!firstData) return out;
   const prior = cache.initial ?? cache.checkins[0]?.expenditure ?? null;
   if (prior == null) return out;
   for (let d = from < firstData ? firstData : from; d <= today(); d = addDays(d, 1)) {
-    out.push(expenditureOn(addDays(d, -1), cache.intake.filter((x) => x.date < d), cache.trend, prior, c));
+    out.push(expenditureOn(addDays(d, -1), cache.intake.filter((x) => x.date < d), cache.trend, prior, c, activityScale(s, d)));
     out[out.length - 1]!.date = d;
   }
   return out;
@@ -116,14 +117,16 @@ export async function ensureCheckIn(force = false, settingsChanged = false): Pro
   const due = !latest ? t : lastCheckInDay(t, s.checkin_weekday || 'Mon');
   if (!force && latest && latest.date >= due) return { ran: false, why: 'Not due' };
   const date = force ? t : due;
+  const previous = data.checkins.filter((c) => c.date < date).at(-1);
   const r = runCheckIn({
     date,
     settings: s,
     trend: data.trend.filter((p) => p.date <= date),
     intake: data.intake.filter((d) => d.date < date), // the check-in day itself isn't finished yet
     initial: initialExpenditure(s, data.trend.filter((p) => p.date <= date).at(-1)?.trend ?? null, date),
-    previousExpenditure: latest && latest.date < date ? latest.expenditure : data.checkins.filter((c) => c.date < date).at(-1)?.expenditure ?? null,
-    previousAvg: settingsChanged ? null : data.checkins.filter((c) => c.date < date).at(-1)?.avg ?? null,
+    previousExpenditure: previous?.expenditure ?? null,
+    previousDate: previous?.date ?? null,
+    previousAvg: settingsChanged ? null : previous?.avg ?? null,
   });
   if (!r) {
     return { ran: false, why: data.weights.length ? 'Add sex, birth date and height in Settings to get targets.' : 'Log a weigh-in to get your first targets.' };

@@ -76,6 +76,32 @@ export function initialExpenditure(s: Record<string, string>, weightLb: number |
   return mifflinStJeor(sex, weightLb, height, age) * mult;
 }
 
+/** Parses the hidden activity_change setting. */
+function activityChange(s: Record<string, string>): { date: string; base: number } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})\|(\d+(?:\.\d+)?)$/.exec(s.activity_change ?? '');
+  return m && Number(m[2]) > 0 ? { date: m[1]!, base: Number(m[2]) } : null;
+}
+
+/**
+ * Past food/weight data reflects the activity level it was logged at. After a change, measured expenditure is scaled
+ * by new ÷ old, fading to no correction once the look-back window holds only days since the change.
+ */
+export function activityScale(s: Record<string, string>, date: string): number {
+  const ch = activityChange(s);
+  const mult = Number(s.activity_multiplier) || 1.375;
+  if (!ch || date < ch.date) return 1;
+  const fade = Math.max(0, 1 - daysBetween(ch.date, date) / constantsFrom(s).windowDays);
+  return 1 + (mult / ch.base - 1) * fade;
+}
+
+/** New activity_change value when the level changes on `date`. Changing twice in a day (or back again) keeps the first base. */
+export function recordActivityChange(before: Record<string, string>, date: string): string {
+  const ch = activityChange(before);
+  if (ch?.date === date) return before.activity_change!;
+  const base = (Number(before.activity_multiplier) || 1.375) / activityScale(before, date);
+  return `${date}|${Math.round(base * 1000) / 1000}`;
+}
+
 // ---------- 2. Trend weight ----------
 
 export interface WeightPoint { date: string; weight_lb: number; time?: string }
@@ -135,6 +161,7 @@ export interface ExpenditurePoint { date: string; kcal: number; dataKcal: number
  */
 export function expenditureOn(
   date: string, intake: DayIntake[], trend: TrendPoint[], prior: number, c: CoachConstants = DEFAULT_CONSTANTS,
+  dataScale = 1, // see activityScale
 ): ExpenditurePoint {
   const start = addDays(date, -(c.windowDays - 1));
   const complete = intake.filter((d) => d.complete && d.date >= start && d.date <= date && d.kcal > 0);
@@ -146,7 +173,7 @@ export function expenditureOn(
     const last = tr.at(-1)!;
     const slope = (last.trend - first.trend) / Math.max(1, daysBetween(first.date, last.date)); // lb/day
     dataKcal = avg(complete.map((d) => d.kcal)) - slope * c.energyPerLb;
-    dataKcal = Math.min(6000, Math.max(1000, dataKcal)); // sanity bounds
+    dataKcal = Math.min(6000, Math.max(1000, dataKcal * dataScale)); // sanity bounds
   }
   const w = dataKcal == null ? 0 : Math.min(1, complete.length / 14) * Math.min(1, weighIns.length / 10);
   const kcal = dataKcal == null ? prior : w * dataKcal + (1 - w) * prior;
@@ -205,18 +232,25 @@ export interface CheckInResult {
 export function runCheckIn(args: {
   date: string; settings: Record<string, string>; trend: TrendPoint[]; intake: DayIntake[];
   initial: number | null; previousExpenditure: number | null; previousAvg: number | null;
+  previousDate?: string | null; // date of the check-in previousExpenditure came from
 }): CheckInResult | null {
   const c = constantsFrom(args.settings);
   const t = [...args.trend].filter((p) => p.date <= args.date).at(-1);
   if (!t) return null; // need at least one weigh-in
-  const prior = args.previousExpenditure ?? args.initial;
+  // A previous estimate from before an activity change is scaled too; later ones (and `initial`) already include it.
+  const ch = activityChange(args.settings);
+  const priorScale = ch && args.previousDate && args.previousDate < ch.date && args.date >= ch.date
+    ? (Number(args.settings.activity_multiplier) || 1.375) / ch.base : 1;
+  const prior = args.previousExpenditure != null ? args.previousExpenditure * priorScale : args.initial;
   if (prior == null) return null; // need profile (sex, birth date, height) or a previous check-in
-  const exp = expenditureOn(args.date, args.intake, args.trend, prior, c);
+  const scale = activityScale(args.settings, args.date);
+  const exp = expenditureOn(args.date, args.intake, args.trend, prior, c, scale);
   const goal = args.settings.goal_type ?? 'maintain';
   const rate = Number(args.settings.goal_rate_lb_per_week) || 0;
   const delta = goalDelta(goal, rate, c);
   let target = exp.kcal + delta;
   const notes: string[] = [`Expenditure ${Math.round(exp.kcal)} kcal/day (${exp.confidence}).`];
+  if (Math.abs(scale - 1) >= 0.005) notes.push(`Adjusted ${scale > 1 ? '+' : '−'}${Math.abs(Math.round((scale - 1) * 100))}% for your new activity level.`);
   if (delta) notes.push(`Goal: ${goal} ${rate} lb/week → ${delta > 0 ? '+' : ''}${Math.round(delta)} kcal/day.`);
   if (args.previousAvg != null) {
     const change = target - args.previousAvg;

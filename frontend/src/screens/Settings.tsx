@@ -7,7 +7,7 @@ import { mergeSettingsBodies, queue } from '../queue';
 import { showToast } from '../toast';
 import { ensureCheckIn, loadCoach, TARGET_SETTINGS, targetsForDate } from '../coachData';
 import { today } from '../dates';
-import { targetChangeText } from '../../../shared/coaching';
+import { recordActivityChange, targetChangeText } from '../../../shared/coaching';
 
 type Values = Record<string, string>;
 
@@ -70,6 +70,8 @@ export function Settings({ onBack }: { onBack: () => void }) {
     setSaving(true);
     setBanner('');
     try {
+      // Remember the level your data was logged at, so the change counts now and fades as new data comes in.
+      if (v.clean.activity_multiplier && saved?.setup_complete === 'true') v.clean.activity_change = recordActivityChange(saved, today());
       const res = { settings: await saveSettings(v.clean) };
       setSaved(res.settings);
       setValues(res.settings);

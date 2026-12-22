@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activityScale, recordActivityChange,
   addDays, ageOn, DEFAULT_CONSTANTS, expenditureOn, goalDelta, lastCheckInDay, macrosFor, mifflinStJeor, nextCheckInDay,
   planWeek, runCheckIn, targetChangeText, targetsFor, trendSeries, weekdayOf, type DayIntake, type WeightPoint,
 } from '../../shared/coaching';
@@ -164,5 +165,32 @@ describe('targetChangeText', () => {
     expect(targetChangeText(t, { ...t, protein_g: 180, carbs_g: 290 })).toBe('Saved. Calories stay 2,510 · protein 135 → 180 g · carbs 335 → 290 g');
     expect(targetChangeText(t, { ...t })).toBe("Saved. Today's targets didn't change (2,510 kcal)");
     expect(targetChangeText(null, t)).toBe('Saved. Today: 2,510 kcal');
+  });
+});
+
+describe('activity level changes', () => {
+  const day = '2026-12-21';
+  const before = { activity_multiplier: '1.55' };
+  const changed = { activity_multiplier: '1.2', activity_change: recordActivityChange(before, day) };
+  it('scales by new ÷ old, fading over the window', () => {
+    expect(changed.activity_change).toBe('2026-12-21|1.55');
+    expect(activityScale(before, day)).toBe(1);
+    expect(activityScale(changed, addDays(day, -1))).toBe(1);
+    expect(activityScale(changed, day)).toBeCloseTo(1.2 / 1.55);
+    expect(activityScale(changed, addDays(day, 21))).toBe(1);
+  });
+  it('changing back the same day undoes it', () => {
+    const back = { activity_multiplier: '1.55', activity_change: recordActivityChange(changed, day) };
+    expect(activityScale(back, day)).toBe(1);
+  });
+  it('a check-in moves with it once, not again the next week', () => {
+    const trend = [{ date: day, trend: 180, scale: 180 }];
+    const run = (settings: Record<string, string>, date: string, previousExpenditure: number, previousDate: string) =>
+      runCheckIn({ date, settings, trend, intake: [], initial: null, previousExpenditure, previousDate, previousAvg: null })!;
+    expect(run(before, day, 2600, '2026-12-14').expenditure_kcal).toBe(2600);
+    const now = run(changed, day, 2600, '2026-12-14');
+    expect(now.expenditure_kcal).toBe(Math.round(2600 * 1.2 / 1.55));
+    expect(now.reason).toContain('−23% for your new activity level');
+    expect(run(changed, addDays(day, 7), now.expenditure_kcal, day).expenditure_kcal).toBe(now.expenditure_kcal);
   });
 });
