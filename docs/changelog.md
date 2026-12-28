@@ -7,6 +7,7 @@ Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development
 - Train has a Light week switch: for 7 days, workouts you start use 70% (or 60/80%) of your normal weights and are named "… (light day)".
 - Light days don't change routine weights, "Previous", suggestions or stall checks, so the next normal week picks up where you left off. They still count for volume, sets and the rotation.
 - The switch is kept on the phone (no Worker deploy needed).
+- New activity level: Light to moderate (×1.46).
 
 ## 2026-12-21 — Targets update when you save settings
 

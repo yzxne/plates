@@ -72,7 +72,13 @@ export function Settings({ onBack }: { onBack: () => void }) {
     try {
       // Remember the level your data was logged at, so the change counts now and fades as new data comes in.
       if (v.clean.activity_multiplier && saved?.setup_complete === 'true') v.clean.activity_change = recordActivityChange(saved, today());
-      const res = { settings: await saveSettings(v.clean) };
+      const res = { settings: await saveSettings(v.clean).catch((err) => {
+        // Worker not deployed yet, so it doesn't know activity_change: save the rest rather than fail.
+        const fields = err instanceof ApiError && err.code === 'invalid_settings' ? Object.keys((err.data.fields as object) ?? {}) : [];
+        if (fields.join() !== 'activity_change') throw err;
+        delete v.clean.activity_change;
+        return saveSettings(v.clean);
+      }) };
       setSaved(res.settings);
       setValues(res.settings);
       const p = queue.find(SETTINGS_KEY);

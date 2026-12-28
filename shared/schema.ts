@@ -127,6 +127,7 @@ export const SETTINGS_FIELDS: SettingField[] = [
     help: 'Changing this moves your calories right away. Over the next 3 weeks your logged food and weight take over.', options: [
     { value: '1.2', label: 'Sedentary (×1.2)' },
     { value: '1.375', label: 'Lightly active (×1.375)' },
+    { value: '1.46', label: 'Light to moderate (×1.46)' },
     { value: '1.55', label: 'Moderately active (×1.55)' },
     { value: '1.725', label: 'Very active (×1.725)' },
     { value: '1.9', label: 'Extremely active (×1.9)' },
