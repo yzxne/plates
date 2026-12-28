@@ -14,6 +14,7 @@ import { IconBack, IconChevron } from '../components/Icons';
 import { shiftDate, today } from '../dates';
 import { uuid, write } from '../foodData';
 import { fmt } from '../format';
+import { getLightWeek, LIGHT_LEVELS, setLightWeek } from '../lightWeek';
 import { safeStore } from '../storage';
 import { showToast } from '../toast';
 import { SkeletonScreen } from '../components/Skeleton';
@@ -144,6 +145,8 @@ export function Train({ onStart, version }: Props) {
         </div>
       )}
 
+      {routines.length > 0 && <LightWeekCard />}
+
       {next && (
         <button class="btn primary next-btn" disabled={!!active} onClick={() => onStart(next)}>
           <span>Start next workout</span><strong>{next.name}</strong>
@@ -185,6 +188,32 @@ export function Train({ onStart, version }: Props) {
         <button class="row" onClick={() => setView({ kind: 'exercises' })}><span>Exercises</span><IconChevron size={18} /></button>
       </div>
     </section>
+  );
+}
+
+/** One switch for an easy week: every workout started while it's on uses a % of your normal weights. */
+function LightWeekCard() {
+  const [lw, setLw] = useState(getLightWeek());
+  if (!lw) {
+    return (
+      <button class="card nudge light-off" onClick={() => setLw(setLightWeek(70))}>
+        <span><strong>Light week</strong><small class="muted">Same routines at 70% weight for 7 days</small></span>
+        <span class="chip">Turn on</span>
+      </button>
+    );
+  }
+  const end = new Date(`${lw.until}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return (
+    <div class="card">
+      <div class="light-head">
+        <span><strong>Light week on</strong><small class="muted">{lw.pct}% of normal weights through {end}</small></span>
+        <button class="btn link" onClick={() => setLw(setLightWeek(null))}>Turn off</button>
+      </div>
+      <div class="chips mt" role="group" aria-label="Weight">
+        {LIGHT_LEVELS.map((p) => <button key={p} class={`chip ${lw.pct === p ? 'on' : ''}`} aria-pressed={lw.pct === p} onClick={() => setLw(setLightWeek(p))}>{p}%</button>)}
+      </div>
+      <small class="muted">Applies to workouts you start from now on. Your normal weights and progress stay as they are.</small>
+    </div>
   );
 }
 
@@ -515,9 +544,10 @@ export function NextWorkoutCard({ onStart, version }: { onStart: (r: Routine) =>
   }, [version]);
   if (!next) return null;
   const active = getActive();
+  const light = getLightWeek();
   return (
     <button class="card next-card" disabled={!!active} onClick={() => onStart(next)}>
-      <span class="row-text"><small class="muted">{active ? 'Workout in progress' : 'Start next workout'}</small><strong>{next.name}</strong></span>
+      <span class="row-text"><small class="muted">{active ? 'Workout in progress' : light ? `Start next workout · light day ${light.pct}%` : 'Start next workout'}</small><strong>{next.name}</strong></span>
       <span class="plus-chip" aria-hidden="true">▶</span>
     </button>
   );

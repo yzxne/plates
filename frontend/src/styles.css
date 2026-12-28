@@ -986,3 +986,10 @@ h2.inline { display: inline; margin: 0; }
 .cardio-card .card-head .muted { margin-left: auto; }
 .cardio-card .check { width: 40px; height: 40px; min-height: 40px; padding: 0; }
 .cardio-card.done { border-color: var(--ok); }
+
+/* Light week switch (Train) */
+.light-off { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-color: var(--border); background: var(--surface); }
+.light-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.light-head span { display: flex; flex-direction: column; }
+.light-head .btn { white-space: nowrap; flex: none; }
+.light-off .chip { flex: none; justify-content: center; }

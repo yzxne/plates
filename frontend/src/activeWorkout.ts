@@ -2,7 +2,7 @@
 // Closing Safari or the app mid-workout loses nothing.
 import { chicagoDate } from '../../shared/schema';
 import { fillBlankWeights } from '../../shared/startWeight';
-import { suggestSets, weightStep, type LoggedSet, type Routine, type Workout } from '../../shared/training';
+import { lightName, lightWeight, suggestSets, weightStep, type LoggedSet, type Routine, type Workout } from '../../shared/training';
 import { estimateNote } from './startEstimate';
 import { safeStore } from './storage';
 import { uuid } from './foodData';
@@ -49,11 +49,13 @@ export function startWorkout(
   restFor: (exerciseId: string) => number = () => 90,
   recentFor: (exerciseId: string) => LoggedSet[][] = () => [],
   estimateFor: (exerciseId: string) => number | null = () => null,
+  light: number | null = null, // light week: % of normal weights
 ): ActiveState {
   const workout: Workout = {
     id: uuid(),
     routine_id: routine?.id ?? '',
-    name: routine?.name ?? 'Workout',
+    name: light ? lightName(routine?.name ?? 'Workout') : routine?.name ?? 'Workout',
+    ...(light ? { light } : {}),
     date: chicagoDate(),
     start_time: new Date().toISOString(),
     end_time: '',
@@ -74,13 +76,19 @@ export function startWorkout(
           weights = planned.map((p) => (p.type === 'W' ? warm : est));
           why = estimateNote(est);
         }
+        if (light) {
+          // Same reps, lighter weight, no +5 lb: the normal weights come back after the light week.
+          const top = Math.max(0, ...weights.map((x) => x ?? 0));
+          weights = weights.map((x) => (x ? lightWeight(x, light) : x));
+          why = top ? `Light day: ${light}% of ${Math.round(top * 10) / 10} lb` : '';
+        }
         return {
           note: it.notes,
           why,
           sets: planned.map((p, i) => newSet({
             type: p.type, weight_lb: weights[i] ?? null, rep_min: p.rep_min, rep_max: p.rep_max,
             reps: sug.reps[i] ?? null,
-            suggested: sug.increased && p.type !== 'W',
+            suggested: !light && sug.increased && p.type !== 'W',
           })),
         };
       })(),

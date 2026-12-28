@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { today } from '../dates';
 import { loadSleep, nightOf, SHORT_SLEEP_MIN, sleepLabel, type Night } from '../sleepData';
 import {
-  epley1RM, findPrs, formatDuration, isWorkingSet, muscleProgress, previousSets, PR_LABELS, setPrs, setsPerMuscle, updatedRoutine, workoutTotals,
+  epley1RM, findPrs, isLight, lightName, lightWeight, formatDuration, isWorkingSet, muscleProgress, previousSets, PR_LABELS, setPrs, setsPerMuscle, updatedRoutine, workoutTotals,
   type Exercise, type LoggedSet, type Pr, type Routine, type RoutineUpdate, type SetType, type Workout, type WorkoutExercise,
 } from '../../../shared/training';
 import { getActive, newSet, setActive, subscribeActive, type ActiveState, type RestTimer as Rest } from '../activeWorkout';
@@ -108,7 +108,7 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     if (s.completed) { patchSet(ei, si, { completed: false, pr: false }); return; }
     const prev = previousSets(ex.exercise_id, history)[si];
     const fill: Partial<LoggedSet> = { completed: true };
-    if (s.weight_lb == null && prev?.weight_lb != null) fill.weight_lb = prev.weight_lb;
+    if (s.weight_lb == null && prev?.weight_lb != null) fill.weight_lb = scaled(prev.weight_lb);
     if (s.reps == null) fill.reps = prev?.reps ?? s.rep_max ?? s.rep_min ?? null;
     if (fill.reps == null && s.reps == null) { showToast('Enter reps first', 'error'); return; }
     const rest = ex.rest_sec > 0 ? { endsAt: Date.now() + ex.rest_sec * 1000, total: ex.rest_sec, ...nextUp(ei, si) } : null;
@@ -195,6 +195,9 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
   }
 
   /** Swap one exercise for another mid-workout: same number/type of sets, last time's weights for the new one. */
+  /** Light day: swapped-in and added exercises are scaled too. */
+  const scaled = (lb: number | null) => (lb && w.light ? lightWeight(lb, w.light) : lb);
+
   function replaceExercise(ei: number, e: Exercise) {
     setReplacing(null);
     const cur = w.exercises[ei]!;
@@ -206,7 +209,7 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     update((x) => {
       x.exercises[ei] = {
         exercise_id: e.id, rest_sec: e.rest_sec, note: '', why: est != null ? estimateNote(est) : '',
-        sets: cur.sets.map((s, i) => newSet({ type: s.type, weight_lb: prev[i]?.weight_lb ?? prev.at(-1)?.weight_lb ?? est, rep_min: s.rep_min, rep_max: s.rep_max })),
+        sets: cur.sets.map((s, i) => newSet({ type: s.type, weight_lb: scaled(prev[i]?.weight_lb ?? prev.at(-1)?.weight_lb ?? est), rep_min: s.rep_min, rep_max: s.rep_max })),
       };
       return x;
     });
@@ -218,7 +221,7 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     update((x) => {
       const prev = previousSets(e.id, history);
       const est = prev.length ? null : startEstimator([...exMap.values()], history)(e.id);
-      const sets = prev.length ? prev.map((p) => newSet({ type: p.type, weight_lb: p.weight_lb, reps: p.reps })) : [newSet({ weight_lb: est })];
+      const sets = prev.length ? prev.map((p) => newSet({ type: p.type, weight_lb: scaled(p.weight_lb), reps: p.reps })) : [newSet({ weight_lb: scaled(est) })];
       x.exercises.push({ exercise_id: e.id, rest_sec: e.rest_sec, note: '', sets, ...(est != null ? { why: estimateNote(est) } : {}) });
       return x;
     });
@@ -238,7 +241,7 @@ export function Logger({ exercises, history, onMinimize, onDone }: Props) {
     if (!confirm(unchecked ? `Finish workout? ${unchecked} unchecked set${unchecked > 1 ? 's' : ''} will be left out.` : 'Finish workout?')) return;
     const final: Workout = {
       ...structuredClone(w),
-      name: w.name.trim() || 'Workout',
+      name: w.light ? lightName(w.name.trim() || 'Workout') : w.name.trim() || 'Workout',
       // Cardio finisher ticked → kept with the workout (History, coach summary), since ticks aren't saved otherwise.
       notes: (() => {
         if (!cardioDone) return w.notes;
@@ -261,7 +264,8 @@ ${line}` : line;
       const prs = findPrs(final, forRecords(history));
       // Routine follow-up: the weights you checked off always carry over; changed exercises wait for your Keep/Discard choice.
       let routineInfo: SummaryData['routine'] = null;
-      if (w.routine_id) {
+      // Light day: the routine keeps its normal weights.
+      if (w.routine_id && !isLight(final)) {
         try {
           const routine = (await loadRoutines()).find((r) => r.id === w.routine_id);
           if (routine) {

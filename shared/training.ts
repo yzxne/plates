@@ -78,6 +78,7 @@ export interface WorkoutExercise {
 }
 
 export interface Workout {
+  light?: number; // light day in progress: % of normal weights (saved workouts carry it in the name)
   id: string;
   routine_id: string;
   name: string;
@@ -194,10 +195,23 @@ export function bestSet(exerciseId: string, history: Workout[]): BestSet | null 
   return best;
 }
 
+// ---------- Light days ----------
+
+const LIGHT_TAG = ' (light day)';
+/** Light workouts are marked in their name, so the mark is saved with them. */
+export const isLight = (w: Pick<Workout, 'name'>): boolean => /\(light day\)\s*$/i.test(w.name);
+export const lightName = (name: string): string => (isLight({ name }) ? name : `${name}${LIGHT_TAG}`);
+/** Weight at `pct` % of normal, rounded to the usual plate step. */
+export function lightWeight(lb: number, pct: number): number {
+  const w = (lb * pct) / 100;
+  const step = weightStep(w);
+  return Math.max(step, Math.round(w / step) * step);
+}
+
 /** Sets from the most recent finished workout that included the exercise ("Previous" column). */
 export function previousSets(exerciseId: string, history: Workout[], beforeIso?: string): LoggedSet[] {
   const sorted = [...history]
-    .filter((w) => w.end_time && (!beforeIso || w.start_time < beforeIso))
+    .filter((w) => w.end_time && !isLight(w) && (!beforeIso || w.start_time < beforeIso)) // light days aren't your normal weights
     .sort((a, b) => b.start_time.localeCompare(a.start_time));
   for (const w of sorted) {
     const e = w.exercises.find((x) => x.exercise_id === exerciseId && x.sets.some((s) => s.completed));
@@ -583,7 +597,8 @@ export function progressionFor(planned: PlannedSet[], prev: LoggedSet[]): { weig
 /** Completed sets of your last `n` sessions of an exercise, most recent first. */
 export function recentSessions(exerciseId: string, history: Workout[], n = 3): LoggedSet[][] {
   const out: LoggedSet[][] = [];
-  const sorted = [...history].filter((w) => w.end_time).sort((a, b) => b.start_time.localeCompare(a.start_time));
+  // Light days are skipped, so progression picks up where your last normal session left off.
+  const sorted = [...history].filter((w) => w.end_time && !isLight(w)).sort((a, b) => b.start_time.localeCompare(a.start_time));
   for (const w of sorted) {
     const sets = w.exercises.filter((x) => x.exercise_id === exerciseId).flatMap((x) => x.sets.filter((s) => s.completed));
     if (sets.length) out.push(sets);
@@ -655,7 +670,7 @@ export function recordHistory(history: Workout[], start: string, keep: (exercise
 
 export function findStall(exerciseId: string, history: Workout[], today: string, minDays = 28, minSessions = 3): Stall | null {
   const sessions = history
-    .filter((w) => w.end_time && w.exercises.some((e) => e.exercise_id === exerciseId))
+    .filter((w) => w.end_time && !isLight(w) && w.exercises.some((e) => e.exercise_id === exerciseId))
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   let best = 0;
   let since = '';

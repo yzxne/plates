@@ -16,6 +16,7 @@ import { Progress, type ProgressSection } from './screens/Progress';
 import { SetupWizard } from './screens/SetupWizard';
 import { Today } from './screens/Today';
 import { NextWorkoutCard, Train } from './screens/Train';
+import { getLightWeek } from './lightWeek';
 import { getSettings, loadSettings, mealNow } from './settingsStore';
 import { swipeHandlers } from './swipeTabs';
 import { ensureCheckIn } from './coachData';
@@ -146,7 +147,7 @@ export function App() {
       try { await loadExercises(); history = await loadHistory(); } catch { /* start anyway */ }
       try { await loadWeights(); } catch { /* estimates fall back to a default bodyweight */ }
       startWorkout(routine, (id) => exerciseMap().get(id)?.rest_sec ?? 90, (id) => recentSessions(id, history),
-        startEstimator([...exerciseMap().values()], history));
+        startEstimator([...exerciseMap().values()], history), getLightWeek()?.pct ?? null);
     }
     void openLogger();
   }
