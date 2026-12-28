@@ -31,6 +31,7 @@ describe('light week', () => {
     expect(normal.exercises[0]!.sets[0]).toMatchObject({ weight_lb: 105, suggested: true });
     const light = startWorkout(routine, undefined, (id) => recentSessions(id, history), undefined, 70).workout;
     expect(light.name).toBe('Upper (light day)');
+    expect(light.exercises[0]!.why).toBe('Light day: 75 lb (70% of 105 lb)');
     expect(light.exercises[0]!.sets[0]).toMatchObject({ weight_lb: 75, suggested: false });
   });
 

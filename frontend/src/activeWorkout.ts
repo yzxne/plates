@@ -80,7 +80,7 @@ export function startWorkout(
           // Same reps, lighter weight, no +5 lb: the normal weights come back after the light week.
           const top = Math.max(0, ...weights.map((x) => x ?? 0));
           weights = weights.map((x) => (x ? lightWeight(x, light) : x));
-          why = top ? `Light day: ${light}% of ${Math.round(top * 10) / 10} lb` : '';
+          why = top ? `Light day: ${lightWeight(top, light)} lb (${light}% of ${Math.round(top * 10) / 10} lb)` : '';
         }
         return {
           note: it.notes,
