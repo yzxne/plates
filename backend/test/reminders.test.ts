@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { b64urlEncode } from '../src/crypto';
 import { handle } from '../src/index';
 import { addSub, lastKind } from '../src/push';
-import { chicagoSlot, dueIndex, runWeighReminder, setWeighReminder } from '../src/reminders';
+import { chicagoSlot, dueIndex, runMealReminders, runWeighReminder, setMealReminders, setWeighReminder } from '../src/reminders';
 import { makeEnv, req } from './helpers';
 
 async function pushEnv() {
@@ -72,5 +72,44 @@ describe('weigh-in reminder', () => {
     const env = makeEnv();
     const r = await handle(req('GET', '/push/last'), env);
     expect(await r.json()).toEqual({ kind: 'rest' });
+  });
+});
+
+describe('meal reminders', () => {
+  const at = (hhmm: string) => new Date(`2026-11-14T${hhmm}:00-06:00`);
+  const on = { breakfast: { on: true, time: '10:00' }, lunch: { on: true, time: '13:00' }, dinner: { on: false, time: '19:00' } };
+  const nothing = async () => new Set<string>();
+
+  it('sends once per meal at its time, with its own text', async () => {
+    const { env, sent } = await pushEnv();
+    expect(await runMealReminders(env, at('10:00'), nothing)).toBeNull(); // off by default
+    await setMealReminders(env, on);
+    expect(await runMealReminders(env, at('09:45'), nothing)).toBeNull();
+    expect(await runMealReminders(env, at('10:00'), nothing)).toBe('breakfast');
+    expect(await lastKind(env)).toBe('breakfast');
+    expect(await runMealReminders(env, at('10:15'), nothing)).toBeNull();
+    expect(await runMealReminders(env, at('13:00'), nothing)).toBe('lunch');
+    expect(await runMealReminders(env, at('19:00'), nothing)).toBeNull();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('skips a meal that is already logged, and catches up one tick late', async () => {
+    const { env, sent } = await pushEnv();
+    await setMealReminders(env, on);
+    expect(await runMealReminders(env, at('10:00'), async () => new Set(['breakfast']))).toBeNull();
+    expect(await runMealReminders(env, at('10:15'), nothing)).toBeNull(); // settled for today
+    expect(await runMealReminders(env, at('13:15'), nothing)).toBe('lunch');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('two meals at the same time go out one tick apart', async () => {
+    const { env } = await pushEnv();
+    await setMealReminders(env, { ...on, lunch: { on: true, time: '10:00' } });
+    expect(await runMealReminders(env, at('10:00'), nothing)).toBe('breakfast');
+    expect(await runMealReminders(env, at('10:15'), nothing)).toBe('lunch');
+  });
+
+  it('rejects bad times', async () => {
+    await expect(setMealReminders(makeEnv(), { ...on, lunch: { on: true, time: '1pm' } })).rejects.toThrow(/lunch/);
   });
 });

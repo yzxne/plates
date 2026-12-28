@@ -73,3 +73,8 @@ export function refreshWorker(): void {
 export interface WeighReminder { on: boolean; time: string; count: number; gap: number }
 export const getWeighReminder = () => api<WeighReminder>('GET', '/push/weigh');
 export const setWeighReminder = (r: WeighReminder) => api<WeighReminder>('POST', '/push/weigh', r);
+
+export interface MealReminder { on: boolean; time: string }
+export type MealReminders = Record<'breakfast' | 'lunch' | 'dinner', MealReminder>;
+export const getMealReminders = () => api<MealReminders>('GET', '/push/meals');
+export const setMealReminders = (r: MealReminders) => api<MealReminders>('POST', '/push/meals', r);

@@ -896,6 +896,8 @@ h2.inline { display: inline; margin: 0; }
 .remind-opts { display: flex; flex-direction: column; gap: 8px; }
 .remind-opts label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
 .remind-opts select { width: auto; min-width: 130px; }
+.remind-meal { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.remind-meal .tick { justify-content: flex-start; }
 
 /* ---------- Sleep ---------- */
 .sleep-bars { display: flex; align-items: flex-end; gap: 4px; height: 44px; margin: 10px 0 6px; }

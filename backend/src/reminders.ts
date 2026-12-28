@@ -67,3 +67,59 @@ export async function runWeighReminder(env: Env, at: Date, weighedToday: (date: 
   await sendToAll(env, 'weigh');
   return 'sent';
 }
+
+// ---------- Meal reminders ----------
+// One "log your lunch" push per meal at a chosen time, skipped when that meal already has something logged today.
+
+export const REMIND_MEALS = ['breakfast', 'lunch', 'dinner'] as const;
+export type RemindMeal = (typeof REMIND_MEALS)[number];
+export interface MealReminder { on: boolean; time: string }
+export type MealReminders = Record<RemindMeal, MealReminder>;
+export const DEFAULT_MEALS: MealReminders = {
+  breakfast: { on: false, time: '10:00' }, lunch: { on: false, time: '13:00' }, dinner: { on: false, time: '19:00' },
+};
+const MEALS_KEY = 'remind:meals';
+const MEALS_SENT_KEY = 'remind:meals:sent'; // "YYYY-MM-DD:breakfast,lunch" = handled today
+
+export async function getMealReminders(env: Env): Promise<MealReminders> {
+  try { return { ...DEFAULT_MEALS, ...(JSON.parse((await env.PLATES_KV.get(MEALS_KEY)) ?? '{}') as Partial<MealReminders>) }; } catch { return DEFAULT_MEALS; }
+}
+
+export async function setMealReminders(env: Env, body: unknown): Promise<MealReminders> {
+  const b = (body ?? {}) as Record<string, { on?: unknown; time?: unknown } | undefined>;
+  const next = {} as MealReminders;
+  for (const m of REMIND_MEALS) {
+    const time = String(b[m]?.time ?? '');
+    if (!/^([01]\d|2[0-3]):(00|15|30|45)$/.test(time)) throw new HttpError(400, 'bad_time', `${m} time must be HH:MM on a quarter hour`);
+    next[m] = { on: b[m]?.on === true, time };
+  }
+  await env.PLATES_KV.put(MEALS_KEY, JSON.stringify(next));
+  return next;
+}
+
+/**
+ * Called by the 15-minute cron. A meal stays due for one extra tick, so it can wait when the weigh-in reminder just went
+ * out (pushes carry no data: two at once would show the same text). Returns the meal sent, if any.
+ */
+export async function runMealReminders(env: Env, at: Date, loggedMeals: (date: string) => Promise<Set<string>>): Promise<RemindMeal | null> {
+  const r = await getMealReminders(env);
+  const tz = tzOf(env);
+  const now = chicagoMinutes(at, tz);
+  const due = REMIND_MEALS.filter((m) => {
+    const [h, min] = r[m].time.split(':').map(Number);
+    const late = now - (h! * 60 + min!);
+    return r[m].on && (late === 0 || late === 15);
+  });
+  if (!due.length) return null;
+  const today = chicagoDate(at, tz);
+  const [day, list] = ((await env.PLATES_KV.get(MEALS_SENT_KEY)) ?? '').split(':');
+  const handled = day === today && list ? list.split(',') : [];
+  const open = due.filter((m) => !handled.includes(m));
+  if (!open.length) return null;
+  const logged = await loggedMeals(today);
+  const send = open.find((m) => !logged.has(m)) ?? null; // one per tick
+  const done = open.filter((m) => logged.has(m) || m === send);
+  await env.PLATES_KV.put(MEALS_SENT_KEY, `${today}:${[...handled, ...done].join(',')}`);
+  if (send) await sendToAll(env, send);
+  return send;
+}

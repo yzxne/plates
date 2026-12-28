@@ -2,6 +2,11 @@
 
 Everything built after Brief v2 and Phases 1–8. The brief (`Plates Development Brief.md`) and `Plates Brief Changes.md` describe the original plan; this note is what changed since. Newest first. Schema changes need a Worker deploy (`cd backend; npx wrangler deploy`) before the app uses them.
 
+## 2026-12-28 — Meal reminders, sleep Shortcut (needs a Worker deploy)
+
+- Settings → Notifications: breakfast, lunch and dinner reminders at your times. Each is skipped once that meal has something logged.
+- Sleep Shortcut: run it when you open an app, not by alarm or time (Health data can't be read while the phone is locked). Afternoon re-runs no longer shorten a saved night.
+
 ## 2026-12-28 — Light week
 
 - Train has a Light week switch: for 7 days, workouts you start use 70% (or 60/80%) of your normal weights and are named "… (light day)".

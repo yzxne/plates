@@ -111,7 +111,7 @@ Sends last night's sleep to Plates. Shows on Today (next to your weigh-in), in P
 
 Needs sleep in Apple Health: Apple Watch with sleep tracking, or any sleep app that writes to Health.
 
-1. **Automation** → **+** → **Time of Day** about an hour after you usually wake (e.g. 8:45 AM) · **Run Immediately** → **New Blank Automation**. Avoid **Alarm → Is Stopped**: right after waking, the Watch usually hasn't synced the night to Health yet, so the Shortcut finds nothing (Plates then says "No sleep in Apple Health yet"). If you keep the alarm trigger, add **Wait** 1800 seconds as the first step.
+1. **Automation** → **+** → **App** → pick an app you open every morning → **Is Opened** · **Run Immediately** → **New Blank Automation**. The phone must be **unlocked**: iOS locks Health data while the phone is locked, so **Alarm**, **Sleep** and **Time of Day** triggers often find nothing (Plates then says "No sleep in Apple Health yet"). Opening that app again later is fine: the night is replaced, not doubled, and an afternoon run never shortens it.
 2. **Find Health Samples** where:
    - **Type** is **Sleep**
    - **Start Date** is in the last **14 hours**

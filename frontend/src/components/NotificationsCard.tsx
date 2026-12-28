@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { errorMessage } from '../api';
-import { disablePush, enablePush, getWeighReminder, isStandalone, pushOn, pushSupported, setWeighReminder, testPush, type WeighReminder } from '../push';
+import { ApiError, errorMessage } from '../api';
+import { disablePush, enablePush, getMealReminders, getWeighReminder, isStandalone, pushOn, pushSupported, setMealReminders, setWeighReminder, testPush, type MealReminders, type WeighReminder } from '../push';
 import { showToast } from '../toast';
 
 /** Settings card: rest-timer notifications (off by default). */
@@ -45,6 +45,7 @@ export function NotificationsCard() {
         {on && <button class="btn" onClick={test}>Send test</button>}
       </div>
       {on && <WeighReminderRow />}
+      {on && <MealReminderRow />}
     </div>
   );
 }
@@ -97,6 +98,47 @@ function WeighReminderRow() {
           <small class="muted">{schedule(r)}</small>
         </div>
       )}
+    </div>
+  );
+}
+
+const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']] as const;
+
+/** One "log your lunch" push per meal, skipped once that meal has something logged. */
+function MealReminderRow() {
+  const [r, setR] = useState<MealReminders | null>(null);
+  const [old, setOld] = useState(false); // backend from before meal reminders
+  useEffect(() => {
+    getMealReminders().then(setR).catch((err) => {
+      if (err instanceof ApiError && err.status === 404) setOld(true); else showToast(errorMessage(err), 'error');
+    });
+  }, []);
+  async function save(next: MealReminders) {
+    const before = r;
+    setR(next);
+    try { await setMealReminders(next); showToast('Meal reminders saved', 'ok'); }
+    catch (err) { setR(before); showToast(errorMessage(err), 'error'); }
+  }
+  if (old) return <div class="remind-row"><small class="muted">Meal reminders need a backend update (npx wrangler deploy).</small></div>;
+  if (!r) return null;
+  return (
+    <div class="remind-row">
+      <span><strong>Meal reminders</strong><br /><small class="muted">Only sent if you haven't logged that meal yet.</small></span>
+      <div class="remind-opts">
+        {MEALS.map(([k, name]) => (
+          <div class="remind-meal" key={k}>
+            <label class="tick">
+              <input type="checkbox" checked={r[k].on} onChange={(e) => void save({ ...r, [k]: { ...r[k], on: e.currentTarget.checked } })} />
+              <span>{name}</span>
+            </label>
+            {r[k].on && (
+              <select aria-label={`${name} reminder time`} value={r[k].time} onChange={(e) => void save({ ...r, [k]: { ...r[k], time: e.currentTarget.value } })}>
+                {TIMES.map((t) => <option key={t} value={t}>{label(t)}</option>)}
+              </select>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

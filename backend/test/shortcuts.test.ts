@@ -6,6 +6,7 @@ import { _resetSchemaCheck, handle } from '../src/index';
 import { _resetRateLimit } from '../src/lockout';
 import { _resetSessionCache } from '../src/session';
 import { timing } from '../src/sheets';
+import { shortcutSleep } from '../src/shortcuts';
 import { FakeGoogle, makeEnv, req } from './helpers';
 
 const PASS = 'pass-1234';
@@ -135,5 +136,19 @@ describe('Shortcut endpoints', () => {
     // For the morning "send yesterday to Apple Health" Shortcut
     expect((await as(key, 'GET', `/shortcut/summary?day=${s.body.date}`)).body).toMatchObject({ kcal: 155, protein_g: 13, fiber_g: 0 });
     expect((await as(key, 'GET', '/shortcut/summary?day=yesterday')).body).toMatchObject({ kcal: 0, items: 0 });
+  });
+});
+
+describe('sleep re-runs', () => {
+  const run = async (utc: string, asleep: number) => {
+    const upsertBy = vi.fn(async () => []);
+    const sheets = { readTabs: async () => ({ Sleep: { rows: [{ data: { id: 's', date: '2026-12-28', asleep_min: 450 } }] } }), upsertBy };
+    const r = await shortcutSleep(sheets as never, { minutes: asleep }, new Date(utc), 'America/Chicago');
+    return { added: r.added, wrote: upsertBy.mock.calls.length };
+  };
+  it('an afternoon run never shortens the saved night; morning and longer runs still replace it', async () => {
+    expect(await run('2026-12-28T21:00:00Z', 200)).toEqual({ added: false, wrote: 0 }); // 3 PM
+    expect(await run('2026-12-28T21:00:00Z', 470)).toEqual({ added: true, wrote: 1 });
+    expect(await run('2026-12-28T14:00:00Z', 430)).toEqual({ added: true, wrote: 1 }); // 8 AM
   });
 });

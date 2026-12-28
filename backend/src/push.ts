@@ -10,7 +10,8 @@ export const PUSH_SUBJECT = 'https://github.com/yzxne/plates';
 const SUBS_KEY = 'push:subs';
 // Pushes carry no data, so the phone asks /push/last which notification to show.
 const LAST_KEY = 'push:last';
-export type PushKind = 'rest' | 'weigh';
+export const PUSH_KINDS = ['rest', 'weigh', 'breakfast', 'lunch', 'dinner'] as const;
+export type PushKind = (typeof PUSH_KINDS)[number];
 // Per device too (global KV, keyed by a hash of the push endpoint), so the service worker can ask without a login
 // and testers never see each other's. No hash given → the owner's (service workers from before multi-user).
 const lastKeyFor = (hash: string) => `push:last:${hash}`;
@@ -19,7 +20,8 @@ export async function endpointHash(endpoint: string): Promise<string> {
 }
 export async function lastKind(env: Env, hash?: string | null): Promise<PushKind> {
   const key = hash && /^[A-Za-z0-9_-]{43}$/.test(hash) ? lastKeyFor(hash) : LAST_KEY;
-  return (await rawKv(env).get(key)) === 'weigh' ? 'weigh' : 'rest';
+  const kind = await rawKv(env).get(key);
+  return PUSH_KINDS.find((k) => k === kind) ?? 'rest';
 }
 const MAX_SUBS = 5;
 
@@ -82,7 +84,7 @@ export async function sendToAll(env: Env, kind: PushKind = 'rest'): Promise<{ se
     const jwt = await vapidJwt(priv, new URL(s.endpoint).origin);
     const res = await fetch(s.endpoint, {
       method: 'POST',
-      headers: { TTL: kind === 'weigh' ? '3600' : '120', Urgency: 'high', Authorization: `vapid t=${jwt}, k=${pub}`, 'Content-Length': '0' },
+      headers: { TTL: kind === 'rest' ? '120' : '3600', Urgency: 'high', Authorization: `vapid t=${jwt}, k=${pub}`, 'Content-Length': '0' },
     });
     if (res.status === 404 || res.status === 410) {
       await removeSub(env, s.endpoint);

@@ -1,10 +1,17 @@
-// Plates service worker — only for notifications (rest timer, weigh-in reminder). No offline caching.
+// Plates service worker — only for notifications (rest timer, weigh-in and meal reminders). No offline caching.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-// Pushes carry no data. The phone asks the API which notification it was for ("rest" or "weigh");
+// Pushes carry no data. The phone asks the API which notification it was for ("rest", "weigh" or a meal);
 // if that fails it falls back to "Rest done". iOS requires a visible notification for each push.
 const API = new URL(self.location.href).searchParams.get('api');
+
+const REMINDERS = {
+  weigh: ['Time to weigh in', 'Before you eat or drink. Tap to log it.'],
+  breakfast: ['Log your breakfast', 'Nothing logged for breakfast yet. Tap to add it.'],
+  lunch: ['Log your lunch', 'Nothing logged for lunch yet. Tap to add it.'],
+  dinner: ['Log your dinner', 'Nothing logged for dinner yet. Tap to add it.'],
+};
 
 async function pushKind() {
   if (!API) return 'rest';
@@ -21,7 +28,7 @@ async function pushKind() {
     const r = await fetch(API + '/push/last' + q, { signal: ctrl.signal, cache: 'no-store' });
     clearTimeout(t);
     const { kind } = await r.json();
-    return kind === 'weigh' ? 'weigh' : 'rest';
+    return kind in REMINDERS ? kind : 'rest';
   } catch {
     return 'rest';
   }
@@ -29,10 +36,12 @@ async function pushKind() {
 
 self.addEventListener('push', (event) => {
   event.waitUntil((async () => {
-    if ((await pushKind()) === 'weigh') {
-      await self.registration.showNotification('Time to weigh in', {
-        body: 'Before you eat or drink. Tap to log it.',
-        tag: 'plates-weigh',
+    const kind = await pushKind();
+    if (REMINDERS[kind]) {
+      const [title, body] = REMINDERS[kind];
+      await self.registration.showNotification(title, {
+        body,
+        tag: `plates-${kind}`,
         icon: 'icons/icon-192.png',
       });
       return;

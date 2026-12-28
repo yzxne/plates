@@ -159,6 +159,11 @@ export async function shortcutSleep(sheets: Sheets, body: Record<string, unknown
     throw new HttpError(400, 'bad_sleep', `${asleep_min} minutes doesn't look like a night's sleep. Send "seconds", "minutes" or "hours" asleep.`);
   }
   const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : chicagoDate(now, tz);
+  // Afternoon re-runs look back too few hours to see the whole night: keep the longer one already saved.
+  if (body.date === undefined && Number(chicagoTime(now, tz).slice(0, 2)) >= 12) {
+    const saved = live((await sheets.readTabs(['Sleep'])).Sleep!.rows.map((r) => r.data)).find((r) => String(r.date) === date);
+    if (saved && Number(saved.asleep_min) > asleep_min) return { ok: true, added: false, message: "Last night's sleep is already logged." };
+  }
   const bed_time = toClock(body.bed, 'first', tz), wake_time = toClock(body.wake, 'last', tz);
   const row = { date, asleep_min, ...(bed_time && { bed_time }), ...(wake_time && { wake_time }), notes: 'Apple Health (Shortcut)' };
   // One night per morning: running it again replaces that morning's numbers.

@@ -13,7 +13,7 @@ import { lookupUsdaBarcode, searchOff, searchUsda } from './food';
 import { fatSecretConfigured, searchFatSecret } from './fatsecret';
 import { cleanContext, cleanImages, estimate, monthUsage } from './ai';
 import { addSub, cancelRest, lastKind, removeSub, scheduleRest, sendToAll, validEndpoint } from './push';
-import { getWeighReminder, runWeighReminder, setWeighReminder } from './reminders';
+import { getMealReminders, getWeighReminder, runMealReminders, runWeighReminder, setMealReminders, setWeighReminder } from './reminders';
 export { RestTimer } from './push';
 import { checkTypedCode } from '../../shared/barcode';
 import { applyFilters, Sheets, type Filters } from './sheets';
@@ -71,10 +71,13 @@ export async function runCron(event: { cron: string; scheduledTime: number }, en
         // Testers who never connected Google have nothing to back up.
         if (await uenv.PLATES_KV.get(KV_KEYS.spreadsheetId)) await runBackup(uenv);
       } else {
-        await runWeighReminder(uenv, new Date(event.scheduledTime), (date) => weighedOn(uenv, date));
+        const at = new Date(event.scheduledTime);
+        // A failed weigh-in reminder must not stop the meal one.
+        const weigh = await runWeighReminder(uenv, at, (date) => weighedOn(uenv, date)).catch((err) => { console.error('Weigh-in reminder failed', uid, err); return null; });
+        if (weigh !== 'sent') await runMealReminders(uenv, at, (date) => mealsOn(uenv, date));
       }
     } catch (err) {
-      console.error(event.cron === WEEKLY_BACKUP_CRON ? 'Scheduled backup failed' : 'Weigh-in reminder failed', uid, err);
+      console.error(event.cron === WEEKLY_BACKUP_CRON ? 'Scheduled backup failed' : 'Meal reminder failed', uid, err);
     }
   }
 }
@@ -100,6 +103,12 @@ export const WEEKLY_BACKUP_CRON = '0 10 * * 1';
 async function weighedOn(env: Env, date: string): Promise<boolean> {
   const parsed = (await (await sheetFor(env)).readTabs(['Weights'])).Weights!;
   return parsed.rows.some((r) => String(r.data.date) === date && !r.data.deleted_at);
+}
+
+/** Meals with something logged on this date. */
+async function mealsOn(env: Env, date: string): Promise<Set<string>> {
+  const parsed = (await (await sheetFor(env)).readTabs(['FoodLog'])).FoodLog!;
+  return new Set(parsed.rows.filter((r) => String(r.data.date) === date && !r.data.deleted_at).map((r) => String(r.data.meal)));
 }
 
 // Spreadsheets already checked against the current schema in this Worker instance.
@@ -166,7 +175,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === 'GET' && (path === '/' || path === '/health')) {
     return json({ ok: true, service: 'plates-api' });
   }
-  // Which notification the last (data-free) push was for. Public: the service worker has no login; reveals only "rest" or "weigh".
+  // Which notification the last (data-free) push was for. Public: the service worker has no login; reveals only its kind ("rest", "weigh", a meal).
   if (method === 'GET' && path === '/push/last') {
     return json({ kind: await lastKind(env, url.searchParams.get('h')) });
   }
@@ -420,6 +429,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (method === 'GET' && path === '/push/weigh') return json(await getWeighReminder(env));
   if (method === 'POST' && path === '/push/weigh') return json(await setWeighReminder(env, await readJson(request)));
+  if (method === 'GET' && path === '/push/meals') return json(await getMealReminders(env));
+  if (method === 'POST' && path === '/push/meals') return json(await setMealReminders(env, await readJson(request)));
   if (method === 'POST' && path === '/push/test') {
     return json(await sendToAll(env));
   }
